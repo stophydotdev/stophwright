@@ -25,6 +25,8 @@ export const OBSERVABLE: readonly string[] = [
  * each: `SpareRendererForSitePerProcess`, kept ready for a site nobody asked for,
  * `ApiContextualTasksPrivate`, an extension page of its own for every context, and
  * `TrackEmptyRendererProcessesForReuse`, which keeps the renderer of every closed page.
+ * `NetworkServiceSandbox`, a trial on Windows and off in Chromium's releases, cancels the first load
+ * of a new profile.
  */
 const FEATURES_OFF = [
   "AvoidUnnecessaryBeforeUnloadCheckSync",
@@ -42,6 +44,7 @@ const FEATURES_OFF = [
   "PreconnectToSearch",
   "SpareRendererForSitePerProcess",
   "ApiContextualTasksPrivate",
+  "NetworkServiceSandbox",
   "TrackEmptyRendererProcessesForReuse",
 ];
 

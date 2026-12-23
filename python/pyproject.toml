@@ -1,6 +1,6 @@
 [project]
 name = "stophwright"
-version = "0.1.0"
+version = "0.1.1"
 description = "A browser library for scraping and AI agents. It drives Chromium or Google Chrome with few signs of automation."
 license = "MIT"
 license-files = ["LICENSE"]

@@ -40,6 +40,7 @@ FEATURES_OFF = (
     "PreconnectToSearch",
     "SpareRendererForSitePerProcess",
     "ApiContextualTasksPrivate",
+    "NetworkServiceSandbox",
     "TrackEmptyRendererProcessesForReuse",
 )
 """Chromium reads only the last ``--disable-features``, so this list replaces Playwright's.
@@ -48,6 +49,8 @@ It leaves out ``ThirdPartyStoragePartitioning``, which a page can measure, and a
 a renderer each: ``SpareRendererForSitePerProcess``, kept ready for a site nobody asked for,
 ``ApiContextualTasksPrivate``, an extension page of its own for every context, and
 ``TrackEmptyRendererProcessesForReuse``, which keeps the renderer of every closed page.
+``NetworkServiceSandbox``, a trial on Windows and off in Chromium's releases, cancels the first load
+of a new profile.
 """
 
 UNSEEN_TOOLBAR = ("WebUIOmniboxPopup", "WebUIReloadButton")
