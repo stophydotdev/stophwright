@@ -19,8 +19,8 @@ pub(crate) fn judge_later(mut pooled: r2d2::PooledConnection<Manager>, lease: Le
     pooled.lost = true;
     let judge = move || {
         pooled.lost = !answers(&pooled.browser.ws_url);
-        drop(pooled);
         drop(lease);
+        drop(pooled);
     };
     let name = "stophwright-probe".to_owned();
     thread::Builder::new()

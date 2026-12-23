@@ -2,15 +2,18 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  versions:
+  tag:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    concurrency: release-tag
+    permissions:
+      contents: write
     outputs:
       python: ${{ steps.new.outputs.python }}
       node: ${{ steps.new.outputs.node }}
@@ -18,17 +21,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Refuse a tag on a commit that is not on main
-        run: git merge-base --is-ancestor HEAD origin/main
-      - name: Find the packages that are not published yet
+      - name: Tag the version if it is new
         id: new
-        run: python3 .github/unpublished.py "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 .github/version.py)
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version"; then exit 0; fi
+          python3 .github/unpublished.py "$version" >> "$GITHUB_OUTPUT"
+          gh release create "v$version" --target "$GITHUB_SHA" --title "v$version" --generate-notes
 
   test-python:
-    needs: versions
-    if: needs.versions.outputs.python == 'true'
+    needs: tag
+    if: needs.tag.outputs.python == 'true'
     uses: ./.github/workflows/ci.yml
     with:
       package: python
@@ -53,8 +59,8 @@ jobs:
       - run: uv publish --trusted-publishing always dist/*
 
   test-node:
-    needs: versions
-    if: needs.versions.outputs.node == 'true'
+    needs: tag
+    if: needs.tag.outputs.node == 'true'
     uses: ./.github/workflows/ci.yml
     with:
       package: node
@@ -83,8 +89,8 @@ jobs:
       - run: npm publish --access public
 
   test-rust:
-    needs: versions
-    if: needs.versions.outputs.rust == 'true'
+    needs: tag
+    if: needs.tag.outputs.rust == 'true'
     uses: ./.github/workflows/ci.yml
     with:
       package: rust

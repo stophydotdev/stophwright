@@ -1,11 +1,8 @@
 # Releasing
 
-For maintainers. A merge to `main` publishes nothing. A tag does.
+For maintainers. To release, raise the version of all three packages in a pull request and merge it. They always share one version, and CI refuses a pull request where they differ.
 
-1. Raise the version of all three packages in a pull request, and merge it. They always share one version.
-2. On GitHub, open Releases, choose **Draft a new release**, and create the tag `v` and the version on `main`, such as `v0.1.2`. Publish it.
-
-The `release` workflow stops if a package has another version than the tag, or if the tag is not on `main`. It then tests each package on every platform it supports and publishes it. One package that fails does not hold up the others.
+The `release` workflow runs on each merge. If the version has a tag, it does nothing. If the version is new, it creates the tag and a GitHub release with notes, tests each package on every platform it supports, and publishes it. One package that fails does not hold up the others.
 
 | Package | Version | Environment |
 |---|---|---|
@@ -13,7 +10,7 @@ The `release` workflow stops if a package has another version than the tag, or i
 | Node.js | `node/package.json` and `node/package-lock.json`: run `npm version --no-git-tag-version` | `npm` |
 | Rust | `rust/Cargo.toml` and `rust/Cargo.lock` | `crates` |
 
-No token is stored. Each registry has a trusted publisher for the owner `stophydotdev`, the repository `stophwright`, the workflow `release.yml` and the environment above. If a job fails, fix the cause and run it again: nothing is published twice.
+No token is stored. Each registry has a trusted publisher for the owner `stophydotdev`, the repository `stophwright`, the workflow `release.yml` and the environment above. If a job fails for a reason outside the code, run it again: nothing is published twice. If the code is wrong, fix it and raise the version.
 
 ## What belongs in this repository
 

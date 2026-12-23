@@ -1,16 +1,12 @@
-"""Says, for each package, whether its registry lacks the version that a tag names."""
+"""Says, for each package, whether its registry lacks a version."""
 
 from __future__ import annotations
 
-import json
 import sys
-import tomllib
 import urllib.error
 import urllib.request
 from http import HTTPStatus
-from pathlib import Path
 
-ROOT = Path(__file__).parent.parent
 NAME = "stophwright"
 
 
@@ -28,19 +24,7 @@ def is_published(url: str) -> bool:
 
 def main() -> int:
     """Print one ``name=true`` or ``name=false`` line for each package."""
-    python = tomllib.loads((ROOT / "python/pyproject.toml").read_text(encoding="utf-8"))
-    node = json.loads((ROOT / "node/package.json").read_text(encoding="utf-8"))
-    rust = tomllib.loads((ROOT / "rust/Cargo.toml").read_text(encoding="utf-8"))
-    versions = {
-        "python": python["project"]["version"],
-        "node": node["version"],
-        "rust": rust["package"]["version"],
-    }
-    tag = sys.argv[1]
-    if any(f"v{version}" != tag for version in versions.values()):
-        sys.stderr.write(f"The tag is {tag}, but the packages have {versions}\n")
-        return 1
-    version = tag.removeprefix("v")
+    version = sys.argv[1]
     urls = {
         "python": f"https://pypi.org/pypi/{NAME}/{version}/json",
         "node": f"https://registry.npmjs.org/{NAME}/{version}",

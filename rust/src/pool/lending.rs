@@ -154,7 +154,7 @@ impl Pool {
             probe::judge_later(pooled, lease);
         } else {
             pooled.lost = failed == Some(ErrorKind::Connection);
-            finish_later((pooled, lease), connection, relay);
+            finish_later((lease, pooled), connection, relay);
         }
         done
     }
@@ -229,10 +229,13 @@ fn give_up(
 /// read's context is gone: the caller has its page already, and the next read gets a place only
 /// when one is really free.
 ///
+/// The lease goes before the slot: the next read on it would otherwise count this one as still
+/// reading, and wait longer for a browser that hangs.
+///
 /// Lets go at once when nothing is closing or no thread starts: the connection then closes, and the
 /// context goes with it.
 fn finish_later(
-    held: (r2d2::PooledConnection<Manager>, Lease),
+    held: (Lease, r2d2::PooledConnection<Manager>),
     connection: Connection,
     relay: Option<Local>,
 ) {
