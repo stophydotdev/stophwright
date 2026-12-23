@@ -22,7 +22,7 @@ mod spare;
 mod tests;
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Instant;
 
 pub use filter::Filter;
@@ -232,7 +232,7 @@ impl Pool {
             started: Arc::clone(&self.started),
             running: Arc::clone(&self.running),
             taking: Mutex::default(),
-            launching: Mutex::default(),
+            launched: Condvar::new(),
             failed: Arc::clone(&failed),
             fleet: Arc::clone(&self.fleet),
         };

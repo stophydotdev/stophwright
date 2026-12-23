@@ -2,7 +2,7 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use r2d2::ManageConnection;
@@ -22,7 +22,7 @@ fn manager() -> Manager {
         started: Arc::default(),
         running: Arc::default(),
         taking: Mutex::default(),
-        launching: Mutex::default(),
+        launched: Condvar::new(),
         failed: Arc::default(),
         fleet: Arc::default(),
     }

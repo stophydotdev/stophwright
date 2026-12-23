@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use r2d2::ManageConnection;
@@ -21,7 +21,7 @@ fn a_retiring_browser_is_passed_over_before_its_probe_waits_on_it() {
         started: Arc::default(),
         running: Arc::default(),
         taking: Mutex::default(),
-        launching: Mutex::default(),
+        launched: Condvar::new(),
         failed: Arc::default(),
         fleet: Arc::default(),
     };

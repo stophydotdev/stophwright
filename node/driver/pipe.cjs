@@ -12,10 +12,29 @@ const { takeSize, Windows } = require("./window.cjs");
 const COMMANDS_FD = 3;
 const EVENTS_FD = 4;
 const HEADER_BYTES = 64;
-const COMMAND_NAME = /"method":"(?<name>[\w.]+)"/u;
-const EVENT_NAME = /^\{"method":"(?<name>[\w.]+)"/u;
-const REPLY_ID = /^\{"id":(?<id>\d+)/u;
+const METHOD_PREFIX = '"method":"';
+const EVENT_PREFIX = '{"method":"';
+const REPLY_PREFIX = '{"id":';
 const FIRST_OWN_ID = 2_000_000_000;
+
+function extractMethod(text) {
+  const at = text.indexOf(METHOD_PREFIX);
+  if (at === -1 || at > HEADER_BYTES) return;
+  const start = at + METHOD_PREFIX.length;
+  const end = text.indexOf('"', start);
+  return end === -1 ? undefined : text.slice(start, end);
+}
+
+function extractEvent(header) {
+  if (!header.startsWith(EVENT_PREFIX)) return;
+  const end = header.indexOf('"', EVENT_PREFIX.length);
+  return end === -1 ? undefined : header.slice(EVENT_PREFIX.length, end);
+}
+
+function extractReplyId(header) {
+  if (!header.startsWith(REPLY_PREFIX)) return Number.NaN;
+  return Number.parseInt(header.slice(REPLY_PREFIX.length), 10);
+}
 
 const pipes = new Set();
 const capture = { on: false };
@@ -47,8 +66,13 @@ class Pipe {
       let start = 0;
       for (let end = data.indexOf(0); end !== -1; end = data.indexOf(0, start)) {
         const rest = data.subarray(start, end + 1);
-        this.receiveFrame(partial.length > 0 ? Buffer.concat([...partial, rest]) : rest);
-        partial = [];
+        if (partial.length > 0) {
+          partial.push(rest);
+          this.receiveFrame(Buffer.concat(partial));
+          partial = [];
+        } else {
+          this.receiveFrame(rest);
+        }
         start = end + 1;
       }
       if (start < data.length) partial.push(data.subarray(start));
@@ -61,7 +85,7 @@ class Pipe {
   }
 
   receiveCommand(text) {
-    const name = COMMAND_NAME.exec(text.slice(0, HEADER_BYTES))?.groups.name;
+    const name = extractMethod(text);
     const command = this.disguise.prepareCommand(name, patchScripts(name, text));
     if (this.windows.handlesCommand(name, command)) return;
     if (this.disguise.handlesCommand(name, command)) return;
@@ -75,12 +99,12 @@ class Pipe {
       if (parsed === undefined) parsed = JSON.parse(frame.toString("utf8", 0, frame.length - 1));
       return parsed;
     };
-    const event = EVENT_NAME.exec(header)?.groups.name;
+    const event = extractEvent(header);
     if (event) {
       this.disguise.observe(event, parse);
       if (!this.runtime.handlesEvent(event, parse, frame)) this.forward(frame);
     } else {
-      this.receiveReply(Number(REPLY_ID.exec(header)?.groups.id), parse, frame);
+      this.receiveReply(extractReplyId(header), parse, frame);
     }
   }
 

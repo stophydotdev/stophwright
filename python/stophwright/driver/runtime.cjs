@@ -6,6 +6,7 @@ const { atMost } = require("./limit.cjs");
 const { Session, UTILITY_WORLD_NAME } = require("./session.cjs");
 
 /** With the name Playwright gives it, as the content itself may hold such a tag. */
+const SET_CONTENT_MARKER = "--playwright--set--content--";
 const SET_CONTENT_TAG = /"k":"tag","v":"(?<tag>--playwright--set--content--[\w-]+--)"/u;
 const PLAYWRIGHT_BINDING = "__playwright__binding__";
 const EVALUATE_SCRIPT = "module.exports.f()";
@@ -132,7 +133,9 @@ class Runtime {
 
   /** `set_content()` waits for a message it logs itself, which only Runtime would pass on. */
   callFunction(text) {
-    const tag = SET_CONTENT_TAG.exec(text)?.groups.tag;
+    const tag = text.includes(SET_CONTENT_MARKER)
+      ? SET_CONTENT_TAG.exec(text)?.groups.tag
+      : undefined;
     if (!tag) return this.bindings.handlesCommand(text, this.sessions);
     const { params, sessionId } = JSON.parse(text);
     if (!this.isQuiet(sessionId)) return false;
@@ -209,6 +212,7 @@ class Runtime {
   targetDetached({ params }) {
     this.targets.delete(params.sessionId);
     this.sessions.delete(params.sessionId);
+    this.lookups.cancelSession(params.sessionId);
     this.pipe.forgetReplies(params.sessionId);
     return false;
   }
@@ -216,11 +220,14 @@ class Runtime {
   frameAttached({ params, sessionId }, frame) {
     if (!this.isQuiet(sessionId)) return false;
     this.pipe.forward(frame);
-    this.find(sessionId, params.frameId);
+    this.lookups.schedule(sessionId, params.frameId, () => {
+      if (this.isQuiet(sessionId)) this.find(sessionId, params.frameId);
+    });
     return true;
   }
 
   frameDetached({ params, sessionId }) {
+    this.lookups.cancel(sessionId, params.frameId);
     const session = this.sessions.get(sessionId);
     if (session) this.endContexts(sessionId, session.removeFrame(params.frameId));
     return false;
@@ -228,6 +235,7 @@ class Runtime {
 
   frameNavigated({ params, sessionId }, frame) {
     const { id, url } = params.frame;
+    this.lookups.cancel(sessionId, id);
     if (!this.isQuiet(sessionId)) {
       this.sessions.get(sessionId)?.openDocument(id, url);
       return false;

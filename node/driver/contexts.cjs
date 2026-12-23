@@ -1,6 +1,7 @@
 "use strict";
 
 const CONTEXT_OF_OBJECT = /^-?\d+\.(?<id>\d+)\./u;
+const ATTACHED_DELAY_MS = 10;
 
 /** The id of the context that a DevTools handle belongs to. */
 const contextOf = (object) => {
@@ -16,6 +17,38 @@ class Contexts {
   constructor(pipe, onFound) {
     this.pipe = pipe;
     this.onFound = onFound;
+    this.pending = new Map();
+  }
+
+  /** Defers `frameAttached` lookup briefly so an immediate `frameNavigated` cancels it. */
+  schedule(sessionId, frameId, run) {
+    this.cancel(sessionId, frameId);
+    const key = `${sessionId}:${frameId}`;
+    const timer = setTimeout(() => {
+      this.pending.delete(key);
+      run();
+    }, ATTACHED_DELAY_MS);
+    timer.unref?.();
+    this.pending.set(key, timer);
+  }
+
+  cancel(sessionId, frameId) {
+    const key = `${sessionId}:${frameId}`;
+    const timer = this.pending.get(key);
+    if (timer) {
+      clearTimeout(timer);
+      this.pending.delete(key);
+    }
+  }
+
+  cancelSession(sessionId) {
+    const prefix = `${sessionId}:`;
+    for (const [key, timer] of this.pending) {
+      if (key.startsWith(prefix)) {
+        clearTimeout(timer);
+        this.pending.delete(key);
+      }
+    }
   }
 
   /** Reports both contexts of a document, unless the frame has shown another by then. */

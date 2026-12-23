@@ -10,7 +10,7 @@ mod tests;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use super::fleet::Fleet;
@@ -24,6 +24,16 @@ use crate::process::{self, Options};
 /// How long a browser's measured memory is trusted before it is read again.
 const MEMORY_FOR: Duration = Duration::from_secs(2);
 
+/// Tracks running browsers that can still accept slots, plus slots promised by in-flight
+/// launches so bursts needing multiple browsers launch them in parallel while smaller bursts
+/// coalesce onto one browser.
+#[derive(Default)]
+pub(crate) struct Taking {
+    browsers: Vec<Weak<Running>>,
+    in_flight_slots: u32,
+    waiters: u32,
+}
+
 pub(crate) struct Manager {
     pub(crate) options: Options,
     pub(crate) contexts: u32,
@@ -31,11 +41,10 @@ pub(crate) struct Manager {
     pub(crate) retire_above: u64,
     pub(crate) started: Arc<AtomicU64>,
     pub(crate) running: Arc<AtomicU32>,
-    /// The browsers that may still take new slots.
-    pub(crate) taking: Mutex<Vec<Weak<Running>>>,
-    /// Held while a browser starts, so reads that arrive together share the browser one of
-    /// them started, while reads that fit on a running browser need not wait for it.
-    pub(crate) launching: Mutex<()>,
+    /// The browsers that may still take new slots, plus pending launch capacity.
+    pub(crate) taking: Mutex<Taking>,
+    /// Notified whenever an in-flight browser launch finishes or fails.
+    pub(crate) launched: Condvar,
     pub(crate) failed: Arc<Mutex<Option<(Instant, String)>>>,
     pub(crate) fleet: Arc<Fleet>,
 }
@@ -238,7 +247,7 @@ impl Manager {
             spares: Arc::default(),
         });
         let mut taking = self.taking.lock().unwrap_or_else(PoisonError::into_inner);
-        taking.push(Arc::downgrade(&browser));
+        taking.browsers.push(Arc::downgrade(&browser));
         Ok(Pooled {
             browser,
             lost: false,
@@ -265,6 +274,46 @@ impl Manager {
         }
         spent
     }
+    fn try_claim(&self, state: &mut Taking, promised: u32) -> Claim {
+        if let Some(pooled) = self.place(&mut state.browsers) {
+            return Claim::Placed(pooled);
+        }
+        if state.waiters >= state.in_flight_slots {
+            state.in_flight_slots = state.in_flight_slots.saturating_add(promised);
+            return Claim::Launch;
+        }
+        state.waiters += 1;
+        Claim::Wait
+    }
+
+    fn wait_once<'a>(
+        &self,
+        taking: std::sync::MutexGuard<'a, Taking>,
+    ) -> std::sync::MutexGuard<'a, Taking> {
+        let mut taking = self
+            .launched
+            .wait(taking)
+            .unwrap_or_else(PoisonError::into_inner);
+        taking.waiters = taking.waiters.saturating_sub(1);
+        taking
+    }
+
+    fn claim_or_wait(&self, promised: u32) -> Option<Pooled> {
+        let mut taking = self.taking.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            match self.try_claim(&mut taking, promised) {
+                Claim::Placed(pooled) => return Some(pooled),
+                Claim::Launch => return None,
+                Claim::Wait => taking = self.wait_once(taking),
+            }
+        }
+    }
+}
+
+enum Claim {
+    Placed(Pooled),
+    Launch,
+    Wait,
 }
 
 impl r2d2::ManageConnection for Manager {
@@ -272,18 +321,15 @@ impl r2d2::ManageConnection for Manager {
     type Error = Error;
 
     fn connect(&self) -> Result<Pooled, Error> {
-        let place = || {
-            let mut taking = self.taking.lock().unwrap_or_else(PoisonError::into_inner);
-            self.place(&mut taking)
-        };
-        if let Some(pooled) = place() {
+        let promised = self.contexts.saturating_sub(1);
+        if let Some(pooled) = self.claim_or_wait(promised) {
             return Ok(pooled);
         }
-        let _launching = self
-            .launching
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        place().map_or_else(|| self.start(), Ok)
+        let started = self.start();
+        let mut taking = self.taking.lock().unwrap_or_else(PoisonError::into_inner);
+        taking.in_flight_slots = taking.in_flight_slots.saturating_sub(promised);
+        self.launched.notify_all();
+        started
     }
 
     fn is_valid(&self, conn: &mut Pooled) -> Result<(), Error> {
