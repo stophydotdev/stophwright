@@ -1,6 +1,11 @@
 # Releasing
 
-For maintainers. Raise the version of a package in a pull request and merge it. The `release` workflow finds each package whose version its registry does not have, tests it on every platform it supports, then publishes it. One package that fails does not hold up the others. A version that is out already is left alone.
+For maintainers. A merge to `main` publishes nothing. A tag does.
+
+1. Raise the version of all three packages in a pull request, and merge it. They always share one version.
+2. On GitHub, open Releases, choose **Draft a new release**, and create the tag `v` and the version on `main`, such as `v0.1.2`. Publish it.
+
+The `release` workflow stops if a package has another version than the tag, or if the tag is not on `main`. It then tests each package on every platform it supports and publishes it. One package that fails does not hold up the others.
 
 | Package | Version | Environment |
 |---|---|---|

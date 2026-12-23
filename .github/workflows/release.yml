@@ -2,7 +2,7 @@ name: release
 
 on:
   push:
-    branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -18,10 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Find the versions that are not published yet
+      - name: Refuse a tag on a commit that is not on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: Find the packages that are not published yet
         id: new
-        run: python3 .github/unpublished.py >> "$GITHUB_OUTPUT"
+        run: python3 .github/unpublished.py "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
   test-python:
     needs: versions

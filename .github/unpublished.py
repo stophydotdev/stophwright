@@ -1,4 +1,4 @@
-"""Says, for each package, whether its registry lacks the version in this repository."""
+"""Says, for each package, whether its registry lacks the version that a tag names."""
 
 from __future__ import annotations
 
@@ -32,11 +32,21 @@ def main() -> int:
     node = json.loads((ROOT / "node/package.json").read_text(encoding="utf-8"))
     rust = tomllib.loads((ROOT / "rust/Cargo.toml").read_text(encoding="utf-8"))
     versions = {
-        "python": f"https://pypi.org/pypi/{NAME}/{python['project']['version']}/json",
-        "node": f"https://registry.npmjs.org/{NAME}/{node['version']}",
-        "rust": f"https://crates.io/api/v1/crates/{NAME}/{rust['package']['version']}",
+        "python": python["project"]["version"],
+        "node": node["version"],
+        "rust": rust["package"]["version"],
     }
-    for package, url in versions.items():
+    tag = sys.argv[1]
+    if any(f"v{version}" != tag for version in versions.values()):
+        sys.stderr.write(f"The tag is {tag}, but the packages have {versions}\n")
+        return 1
+    version = tag.removeprefix("v")
+    urls = {
+        "python": f"https://pypi.org/pypi/{NAME}/{version}/json",
+        "node": f"https://registry.npmjs.org/{NAME}/{version}",
+        "rust": f"https://crates.io/api/v1/crates/{NAME}/{version}",
+    }
+    for package, url in urls.items():
         sys.stdout.write(f"{package}={'false' if is_published(url) else 'true'}\n")
     return 0
 
