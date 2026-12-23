@@ -5,13 +5,14 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use crate::process;
 
 /// The memory free for more reads, in bytes, with reclaimable page cache counted as free.
 pub(crate) fn available() -> Option<u64> {
     let machine = meminfo("MemAvailable:");
-    let cgroup = headroom(&cgroups());
+    let cgroup = headroom(cgroups());
     match (machine, cgroup) {
         (Some(machine), Some(cgroup)) => Some(machine.min(cgroup)),
         (machine, cgroup) => machine.or(cgroup),
@@ -20,7 +21,7 @@ pub(crate) fn available() -> Option<u64> {
 
 /// The memory this process may use at most, in bytes.
 pub(crate) fn total() -> u64 {
-    let limit = limit(&cgroups());
+    let limit = limit(cgroups());
     let machine = meminfo("MemTotal:");
     match (limit, machine) {
         (Some(limit), Some(machine)) => limit.min(machine),
@@ -33,8 +34,11 @@ fn meminfo(name: &str) -> Option<u64> {
 }
 
 /// This process's cgroup v2 folder and each folder above it, up to the cgroup root.
-fn cgroups() -> Vec<PathBuf> {
-    process::own_cgroup().map_or_else(Vec::new, |own| within(&own, Path::new(process::CGROUPS)))
+fn cgroups() -> &'static [PathBuf] {
+    static GROUPS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    GROUPS.get_or_init(|| {
+        process::own_cgroup().map_or_else(Vec::new, |own| within(&own, Path::new(process::CGROUPS)))
+    })
 }
 
 fn within(leaf: &Path, root: &Path) -> Vec<PathBuf> {
@@ -77,10 +81,14 @@ fn cgroup_available(dir: &Path) -> Option<u64> {
     Some(limit.saturating_sub(current.saturating_sub(cache)))
 }
 
-/// Proportional set size of every process in the process group `group`, in bytes, so memory
-/// Chromium's processes share counts once.
-pub(crate) fn group_pss(group: i32) -> u64 {
-    process::members(group).map(pss).sum()
+/// Proportional set size of every process in `cgroup` (or process group `group`), in bytes, so
+/// memory Chromium's processes share counts once.
+pub(crate) fn group_pss(group: i32, cgroup: Option<&Path>) -> u64 {
+    if let Some(cgroup) = cgroup {
+        process::processes_in(cgroup).into_iter().map(pss).sum()
+    } else {
+        process::members(group).map(pss).sum()
+    }
 }
 
 /// The process's PSS, or its RSS where the kernel gives no `smaps_rollup`, so a browser's

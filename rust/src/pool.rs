@@ -89,8 +89,8 @@ impl Default for Settings {
                 ..Launch::default()
             },
             block_heavy: true,
-            browsers: Sizing::for_this_machine(3, 3).browsers,
-            contexts: 3,
+            browsers: Sizing::for_this_machine(6, 3).browsers,
+            contexts: 6,
             per_core: 3,
             retire_after: 150,
             retire_above: None,

@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use super::PageOptions;
 use super::manager::{Lease, Manager, Pooled, Running};
 use super::probe;
-use super::room::cores;
 use super::spare::{Order, Spare};
 use super::{Browsers, Pool};
 use crate::browser::context::{DISPOSE_TIMEOUT, Made};
@@ -155,7 +154,7 @@ impl Pool {
     }
 
     fn refill(&self, running: &Running) {
-        if self.settings.spare && self.room.reading() < cores() {
+        if self.settings.spare && self.room.reading() < self.room.capacity() {
             running.spares.refill(Order {
                 ws_url: running.ws_url.clone(),
                 group: running.group,

@@ -35,12 +35,25 @@ const FEATURES_OFF = [
   "AvoidCorsURLLoaderRestartOnRedirect",
   "TcpPortRandomizationWin",
   "OptimizationHints",
+  "OptimizationGuideModelDownloading",
+  "Translate",
+  "AutofillServerCommunication",
+  "CertificateTransparencyComponentUpdater",
+  "LiveCaption",
+  "HeavyAdIntervention",
   "NetworkTimeServiceQuerying",
   "AimEnabled",
   "PreconnectToSearch",
   "SpareRendererForSitePerProcess",
   "ApiContextualTasksPrivate",
   "TrackEmptyRendererProcessesForReuse",
+];
+
+/** Resource limits that do not alter any web-exposed API. */
+const RESOURCE_LIMITS = [
+  "--disk-cache-size=16777216",
+  "--media-cache-size=16777216",
+  "--num-raster-threads=2",
 ];
 
 /** Parts of the toolbar that take a renderer of their own, off where nobody sees the window. */
@@ -73,5 +86,11 @@ export const WEBRTC_PROXY_ONLY: readonly string[] = [
 export function switches({ headless }: { headless: boolean }): string[] {
   const features = headless ? [...FEATURES_OFF, ...UNSEEN_TOOLBAR] : FEATURES_OFF;
   const window = headless ? [WINDOW, SCREEN] : [WINDOW];
-  return [FILTERED, NOT_AUTOMATED, `--disable-features=${features.join(",")}`, ...window];
+  return [
+    FILTERED,
+    NOT_AUTOMATED,
+    ...RESOURCE_LIMITS,
+    `--disable-features=${features.join(",")}`,
+    ...window,
+  ];
 }

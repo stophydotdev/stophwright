@@ -24,6 +24,11 @@ class Windows {
   constructor(pipe, size) {
     this.pipe = pipe;
     this.opening = size;
+    this.sizedContexts = new Set();
+  }
+
+  forget(sessionId) {
+    if (!sessionId) this.sizedContexts.clear();
   }
 
   /** A page that joins an open window as its next tab cannot have a size, so Chromium refuses it
@@ -31,9 +36,15 @@ class Windows {
   handlesCommand(name, text) {
     if (!this.opening || name !== CREATE) return false;
     const { id, params, sessionId } = JSON.parse(text);
+    const key = params?.browserContextId ?? "";
+    if (this.sizedContexts.has(key)) return false;
     this.pipe.send(sessionId, CREATE, { ...params, ...this.opening }, ({ result }) => {
-      if (result) this.pipe.emit({ id, result, sessionId });
-      else this.pipe.write(text);
+      if (result) {
+        this.sizedContexts.add(key);
+        this.pipe.emit({ id, result, sessionId });
+      } else {
+        this.pipe.write(text);
+      }
     });
     return true;
   }

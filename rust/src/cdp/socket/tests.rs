@@ -34,12 +34,13 @@ fn kept_events_stay_within_their_count_and_bytes() {
         size,
     };
     let mut kept = VecDeque::new();
+    let mut bytes = 0;
     for _ in 0..3 {
-        keep_within(&mut kept, event(KEPT_BYTES / 2));
+        keep_within(&mut kept, &mut bytes, event(KEPT_BYTES / 2));
     }
     assert_eq!(kept.len(), 2);
     for _ in 0..KEPT_EVENTS + 5 {
-        keep_within(&mut kept, event(1));
+        keep_within(&mut kept, &mut bytes, event(1));
     }
     assert_eq!(kept.len(), KEPT_EVENTS);
 }
@@ -78,8 +79,10 @@ fn events_read_before_an_answer_stay_within_their_count() {
 #[test]
 fn an_event_larger_than_the_whole_budget_is_not_kept() {
     let mut kept = VecDeque::new();
+    let mut bytes = 0;
     keep_within(
         &mut kept,
+        &mut bytes,
         Event {
             method: "Network.responseReceived".to_owned(),
             session: None,

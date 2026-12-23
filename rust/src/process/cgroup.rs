@@ -15,6 +15,11 @@ use crate::poll;
 
 pub(crate) const CGROUPS: &str = "/sys/fs/cgroup";
 
+pub(crate) fn processes_in(path: &Path) -> Vec<i32> {
+    let listed = fs::read_to_string(path.join("cgroup.procs")).unwrap_or_default();
+    listed.lines().filter_map(|pid| pid.parse().ok()).collect()
+}
+
 /// This process's cgroup v2 folder.
 pub(crate) fn own_cgroup() -> Option<PathBuf> {
     let groups = fs::read_to_string("/proc/self/cgroup").ok()?;
@@ -68,9 +73,12 @@ impl Cgroup {
         }
     }
 
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(crate) fn processes(&self) -> Vec<i32> {
-        let listed = fs::read_to_string(self.path.join("cgroup.procs")).unwrap_or_default();
-        listed.lines().filter_map(|pid| pid.parse().ok()).collect()
+        processes_in(&self.path)
     }
 
     /// Kills every process in the cgroup and waits until none is left, for at most

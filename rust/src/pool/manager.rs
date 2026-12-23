@@ -8,6 +8,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -47,6 +48,7 @@ pub(crate) struct Running {
     pub(crate) ws_url: String,
     pub(crate) stock: Stock,
     pub(crate) group: i32,
+    cgroup: Option<PathBuf>,
     slots: AtomicU32,
     pub(crate) launched: Instant,
     pub(crate) served: AtomicU64,
@@ -122,7 +124,7 @@ impl Running {
         {
             return bytes;
         }
-        let bytes = memory::group_pss(self.group);
+        let bytes = memory::group_pss(self.group, self.cgroup.as_deref());
         *self.memory.lock().unwrap_or_else(PoisonError::into_inner) = Some((Instant::now(), bytes));
         bytes
     }
@@ -212,14 +214,16 @@ impl Manager {
         self.started.fetch_add(1, Ordering::SeqCst);
         self.running.fetch_add(1, Ordering::SeqCst);
         let group = process.pid().as_raw_nonzero().get();
+        let cgroup = process.cgroup_path();
         let killed = Killed::default();
         let browser = Arc::new(Running {
             ws_url: process.ws_url.clone(),
             stock: process.stock.clone(),
             group,
+            cgroup: cgroup.clone(),
             process: Mutex::new(Some((
                 process,
-                Capped::start(group, self.options.launch.memory, &killed),
+                Capped::start(group, cgroup, self.options.launch.memory, &killed),
             ))),
             killed,
             slots: AtomicU32::new(1),

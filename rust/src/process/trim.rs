@@ -13,7 +13,7 @@ const ON: &str = "--enable-features=";
 /// `--disable-component-extensions-with-background-pages`, which take `chrome.runtime` from pages
 /// on `google.com`. `--enable-unsafe-swiftshader` lets a machine without a GPU draw WebGL in
 /// software: without it `getContext('webgl')` gives `null` there, which no desktop's browser does.
-const SWITCHES: [&str; 8] = [
+const SWITCHES: [&str; 14] = [
     "--disable-background-networking",
     "--disable-sync",
     "--disable-domain-reliability",
@@ -22,6 +22,12 @@ const SWITCHES: [&str; 8] = [
     "--disable-client-side-phishing-detection",
     "--no-service-autorun",
     "--enable-unsafe-swiftshader",
+    "--mute-audio",
+    "--disable-default-apps",
+    "--disable-hang-monitor",
+    "--disk-cache-size=16777216",
+    "--media-cache-size=16777216",
+    "--num-raster-threads=2",
 ];
 
 /// Features off: an extension page of its own for each context, a connection to `www.google.com`
@@ -29,9 +35,10 @@ const SWITCHES: [&str; 8] = [
 /// bar, a renderer nobody asked for kept ready behind each page, and the renderer of every page
 /// that closed. The next two share one more renderer for each window, which draws the address
 /// bar's suggestions and the reload button. `AimEnabled`, the address bar's AI Mode, asks
-/// `www.google.com` whether it may show for every new context, and the last asks Google for the
-/// time.
-const FEATURES: [&str; 8] = [
+/// `www.google.com` whether it may show for every new context, and the rest turn off background
+/// subsystems (hints, translation, Cast, autofill server, captions, heavy-ad intervention) that no
+/// page can observe.
+const FEATURES: [&str; 16] = [
     "ApiContextualTasksPrivate",
     "PreconnectToSearch",
     "SpareRendererForSitePerProcess",
@@ -40,6 +47,14 @@ const FEATURES: [&str; 8] = [
     "WebUIReloadButton",
     "AimEnabled",
     "NetworkTimeServiceQuerying",
+    "OptimizationHints",
+    "OptimizationGuideModelDownloading",
+    "Translate",
+    "MediaRouter",
+    "AutofillServerCommunication",
+    "CertificateTransparencyComponentUpdater",
+    "LiveCaption",
+    "HeavyAdIntervention",
 ];
 
 /// Sends the component updater to a port nothing answers on, which Chromium refuses to open. A
@@ -91,7 +106,10 @@ mod tests {
                 .collect();
             let merged = "--disable-features=ApiContextualTasksPrivate,PreconnectToSearch,\
                  SpareRendererForSitePerProcess,TrackEmptyRendererProcessesForReuse,\
-                 WebUIOmniboxPopup,AimEnabled,NetworkTimeServiceQuerying,Foo,Baz";
+                 WebUIOmniboxPopup,AimEnabled,NetworkTimeServiceQuerying,OptimizationHints,\
+                 OptimizationGuideModelDownloading,Translate,MediaRouter,\
+                 AutofillServerCommunication,CertificateTransparencyComponentUpdater,\
+                 LiveCaption,HeavyAdIntervention,Foo,Baz";
             assert_eq!(off, [merged]);
             assert!(started.iter().any(|arg| arg == "--lang=de"));
             assert_eq!(started.iter().any(|arg| arg == NO_UPDATES), throwaway);

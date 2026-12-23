@@ -62,11 +62,25 @@ const attempt = (work) => {
   return done;
 };
 
+const EXEC_TARGET = /\bexec\s+(?:"(?<dq>[^"]+)"|'(?<sq>[^']+)'|(?<bare>\/\S+))/u;
+
+function cacheTarget(file) {
+  const stat = statSync(file, { bigint: true });
+  if (stat.size >= SMALLEST_BROWSER) return stat;
+  const text = attempt(() => readFileSync(file, "utf8"));
+  const groups = text ? EXEC_TARGET.exec(text)?.groups : undefined;
+  const target = groups?.dq ?? groups?.sq ?? groups?.bare;
+  if (!(target && isAbsolute(target))) return;
+  const targetStat = attempt(() => statSync(target, { bigint: true }));
+  return targetStat && targetStat.size >= SMALLEST_BROWSER ? targetStat : undefined;
+}
+
 /** Asking starts a process, so the answer is kept for the next one, in a file the Rust crate shares.
  * A small file may be a script, which stays the same when the browser behind it is updated. */
 function remembered(file) {
-  const { ino, mtimeNs, size } = statSync(file, { bigint: true });
-  if (size < SMALLEST_BROWSER) return asked(file);
+  const stat = cacheTarget(file);
+  if (!stat) return asked(file);
+  const { ino, mtimeNs, size } = stat;
   const { STOPHWRIGHT_HOME, XDG_CACHE_HOME: xdg = "" } = process.env;
   const cache = isAbsolute(xdg) ? xdg : join(homedir(), ".cache");
   const versions = join(STOPHWRIGHT_HOME || join(cache, "stophwright"), "versions");
@@ -98,14 +112,21 @@ const threeNumbers = (version) => {
   return `${major}.${minor}.${patch}`;
 };
 
+let cachedSystemVersion;
+
 const systemVersion = () => {
+  if (cachedSystemVersion !== undefined) return cachedSystemVersion;
   if (platform() === "darwin") {
     const said = execFileSync("/usr/bin/sw_vers", ["-productVersion"], { encoding: "utf8" });
-    return threeNumbers(said.trim());
+    cachedSystemVersion = threeNumbers(said.trim());
+  } else if (platform() === "win32") {
+    const build = Number(release().split(".")[2]);
+    const [version] = WINDOWS_CONTRACTS.findLast(([, first]) => build >= first);
+    cachedSystemVersion = version;
+  } else {
+    cachedSystemVersion = "";
   }
-  if (platform() !== "win32") return "";
-  const build = Number(release().split(".")[2]);
-  return WINDOWS_CONTRACTS.findLast(([, first]) => build >= first)[0];
+  return cachedSystemVersion;
 };
 
 function identify(description) {
@@ -156,6 +177,7 @@ class Disguise {
     this.pipe = pipe;
     this.identity = identity;
     this.owners = new Map();
+    this.targetIds = new Set();
     this.sharedWorkers = new Set();
   }
 
@@ -165,7 +187,11 @@ class Disguise {
   }
 
   forget(sessionId) {
-    this.owners.delete(sessionId);
+    const owner = this.owners.get(sessionId);
+    if (owner) {
+      this.owners.delete(sessionId);
+      this.targetIds.delete(owner.targetId);
+    }
     this.sharedWorkers.delete(sessionId);
   }
 
@@ -182,37 +208,40 @@ class Disguise {
   /** A target's first session is Playwright's. In a later one, the script's own, this would replace
    * the user agent the script chose. */
   dress({ sessionId, targetInfo: { browserContextId, targetId, type } }) {
-    const owners = [...this.owners.values()];
-    if (type === "browser" || owners.some((owner) => owner.targetId === targetId)) return;
+    if (type === "browser" || this.targetIds.has(targetId)) return;
     if (this.identity) this.pipe.send(sessionId, OVERRIDE, this.identity);
-    if (type === "shared_worker") {
-      this.sharedWorkers.add(sessionId);
-      const siblings = owners.filter((owner) => owner.context === browserContextId);
-      const page = siblings.find((owner) => owner.shown.size > 0);
-      for (const [name, params] of page?.shown ?? []) this.pipe.send(sessionId, name, params);
-    }
+    if (type === "shared_worker") this.dressSharedWorker(sessionId, browserContextId);
+    this.targetIds.add(targetId);
     this.owners.set(sessionId, { context: browserContextId, shown: new Map(), targetId });
   }
 
-  remember(name, text) {
-    if (!SHOWN.has(name)) return;
-    const { params, sessionId } = JSON.parse(text);
-    this.owners.get(sessionId)?.shown.set(name, params);
+  dressSharedWorker(sessionId, browserContextId) {
+    this.sharedWorkers.add(sessionId);
+    for (const owner of this.owners.values()) {
+      if (owner.context === browserContextId && owner.shown.size > 0) {
+        for (const [name, params] of owner.shown) this.pipe.send(sessionId, name, params);
+        return;
+      }
+    }
   }
 
-  /** Playwright sends an empty user agent when the caller only sets a language. With one of the
-   * caller's own it leaves the versions to the browser, whose hints `hideHeadless` emptied. */
-  fill(name, text) {
-    if (!(this.identity && name === OVERRIDE)) return text;
+  /** Fills client hints and remembers shown overrides in one parse. */
+  prepareCommand(name, text) {
+    if (!SHOWN.has(name)) return text;
     const command = JSON.parse(text);
-    const { params } = command;
-    if (!params.userAgent) Object.assign(params, this.identity);
-    else if (params.userAgentMetadata) {
-      const { brands, fullVersion, fullVersionList } = this.identity.userAgentMetadata;
-      const versions = { brands, fullVersion, fullVersionList };
-      params.userAgentMetadata = { ...versions, ...params.userAgentMetadata };
+    const { params, sessionId } = command;
+    let out = text;
+    if (this.identity && name === OVERRIDE) {
+      if (!params.userAgent) Object.assign(params, this.identity);
+      else if (params.userAgentMetadata) {
+        const { brands, fullVersion, fullVersionList } = this.identity.userAgentMetadata;
+        const versions = { brands, fullVersion, fullVersionList };
+        params.userAgentMetadata = { ...versions, ...params.userAgentMetadata };
+      }
+      out = JSON.stringify(command);
     }
-    return JSON.stringify(command);
+    this.owners.get(sessionId)?.shown.set(name, params);
+    return out;
   }
 }
 

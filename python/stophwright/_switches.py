@@ -33,6 +33,12 @@ FEATURES_OFF = (
     "AvoidCorsURLLoaderRestartOnRedirect",
     "TcpPortRandomizationWin",
     "OptimizationHints",
+    "OptimizationGuideModelDownloading",
+    "Translate",
+    "AutofillServerCommunication",
+    "CertificateTransparencyComponentUpdater",
+    "LiveCaption",
+    "HeavyAdIntervention",
     "NetworkTimeServiceQuerying",
     "AimEnabled",
     "PreconnectToSearch",
@@ -40,6 +46,13 @@ FEATURES_OFF = (
     "ApiContextualTasksPrivate",
     "TrackEmptyRendererProcessesForReuse",
 )
+
+RESOURCE_LIMITS = (
+    "--disk-cache-size=16777216",
+    "--media-cache-size=16777216",
+    "--num-raster-threads=2",
+)
+"""Resource limits that do not alter any web-exposed API."""
 """Chromium reads only the last ``--disable-features``, so this list replaces Playwright's.
 
 It leaves out ``ThirdPartyStoragePartitioning``, which a page can measure, and adds three that cost
@@ -78,6 +91,7 @@ def switches(*, headless: bool) -> list[str]:
     return [
         FILTERED,
         NOT_AUTOMATED,
+        *RESOURCE_LIMITS,
         f"--disable-features={','.join(features)}",
         WINDOW,
         *([SCREEN] if headless else []),

@@ -61,9 +61,8 @@ class Pipe {
   }
 
   receiveCommand(text) {
-    const name = COMMAND_NAME.exec(text)?.groups.name;
-    const command = this.disguise.fill(name, patchScripts(name, text));
-    this.disguise.remember(name, command);
+    const name = COMMAND_NAME.exec(text.slice(0, HEADER_BYTES))?.groups.name;
+    const command = this.disguise.prepareCommand(name, patchScripts(name, text));
     if (this.windows.handlesCommand(name, command)) return;
     if (this.disguise.handlesCommand(name, command)) return;
     if (!this.runtime.handlesCommand(name, command)) this.write(command);
@@ -71,7 +70,11 @@ class Pipe {
 
   receiveFrame(frame) {
     const header = frame.toString("latin1", 0, HEADER_BYTES);
-    const parse = () => JSON.parse(frame.toString("utf8", 0, frame.length - 1));
+    let parsed;
+    const parse = () => {
+      if (parsed === undefined) parsed = JSON.parse(frame.toString("utf8", 0, frame.length - 1));
+      return parsed;
+    };
     const event = EVENT_NAME.exec(header)?.groups.name;
     if (event) {
       this.disguise.observe(event, parse);
@@ -116,6 +119,7 @@ class Pipe {
     for (const [id, own] of this.ownReplies) {
       if (own.sessionId === sessionId) this.ownReplies.delete(id);
     }
+    this.windows.forget(sessionId);
   }
 }
 
