@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import platform
+
 BRAND_KEYS = {
     "GOOGLE_API_KEY": "no",
     "GOOGLE_DEFAULT_CLIENT_ID": "no",
@@ -51,8 +53,11 @@ a renderer each: ``SpareRendererForSitePerProcess``, kept ready for a site nobod
 UNSEEN_TOOLBAR = ("WebUIOmniboxPopup", "WebUIReloadButton")
 """Parts of the toolbar that take a renderer of their own, off where nobody sees the window."""
 
-WINDOW = "--window-size=1280,807"
-"""A window whose page area is 1280 by 720, the size of Playwright's default viewport."""
+WINDOW = f"--window-size={'1296,815' if platform.system() == 'Windows' else '1280,807'}"
+"""A window whose page area is 1280 by 720, the size of Playwright's default viewport.
+
+Windows counts an unseen border of 8 pixels at the sides and the bottom.
+"""
 
 SCREEN = "--screen-info={0,0 1920x1080 workAreaBottom=48}"
 """A common desktop screen with a taskbar. Headless Chromium's own is 800 by 600."""

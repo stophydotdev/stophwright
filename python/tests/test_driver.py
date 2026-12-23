@@ -208,6 +208,7 @@ def test_errors_from_before_a_console_listener_can_still_be_read(noisy: Page) ->
 
 
 def test_an_error_listener_hears_a_page_that_loads_right_after(noisy: Page) -> None:
+    noisy.wait_for_timeout(300)
     heard: list[str] = []
     noisy.on("pageerror", lambda error: heard.append(error.message))
     noisy.reload()

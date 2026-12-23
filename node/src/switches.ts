@@ -1,3 +1,5 @@
+import process from "node:process";
+
 /**
  * Without these variables Chromium turns translation off, and links lose `hrefTranslate`. The caller's own
  * would do too, but the browser would send them to Google. Google Chrome has them built in.
@@ -46,8 +48,11 @@ const FEATURES_OFF = [
 /** Parts of the toolbar that take a renderer of their own, off where nobody sees the window. */
 const UNSEEN_TOOLBAR = ["WebUIOmniboxPopup", "WebUIReloadButton"];
 
-/** A window whose page area is 1280 by 720, the size of Playwright's default viewport. */
-const WINDOW = "--window-size=1280,807";
+/**
+ * A window whose page area is 1280 by 720, the size of Playwright's default viewport. Windows counts
+ * an unseen border of 8 pixels at the sides and the bottom.
+ */
+const WINDOW = `--window-size=${process.platform === "win32" ? "1296,815" : "1280,807"}`;
 
 /** A common desktop screen with a taskbar. Headless Chromium's own is 800 by 600. */
 const SCREEN = "--screen-info={0,0 1920x1080 workAreaBottom=48}";

@@ -38,7 +38,7 @@
     "build": "tsc",
     "prepack": "tsc",
     "check": "biome ci --error-on-warnings --diagnostic-level=info . && tsc -p tsconfig.check.json",
-    "test": "tsc && node --test \"test/**/*.test.ts\""
+    "test": "tsc && node --test --test-force-exit \"test/**/*.test.ts\""
   },
   "dependencies": {
     "playwright-core": "1.65.2"

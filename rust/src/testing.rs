@@ -16,11 +16,9 @@ pub(crate) fn data_url(html: &str) -> String {
 }
 
 pub(crate) fn browser_options() -> Options {
-    let chrome = std::env::var_os("STOPHWRIGHT_CHROME")
-        .expect("set STOPHWRIGHT_CHROME to a browser to run browser tests");
     Options {
         launch: Launch {
-            chrome: Some(chrome.into()),
+            chrome: Some(crate::browser::chromium::locate().unwrap()),
             ..Launch::default()
         },
         ..Options::default()

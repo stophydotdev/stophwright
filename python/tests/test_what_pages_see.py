@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 WINDOW = """() => ({
   inner: [innerWidth, innerHeight],
   windowFitsScreen: outerWidth <= screen.width && outerHeight <= screen.height,
-  frame: outerHeight > innerHeight && outerWidth === innerWidth,
+  frame: outerHeight > innerHeight && [0, 16].includes(outerWidth - innerWidth),
   screen: [screen.width, screen.height, screen.availHeight],
   scrollbar: innerWidth - document.documentElement.clientWidth,
   webdriver: navigator.webdriver,
@@ -186,7 +186,7 @@ def test_a_popup_has_the_size_and_place_its_page_asked_for(site: str) -> None:
         page.goto(site)
         with page.expect_popup() as opened:
             page.evaluate("void open('/next', '', 'width=400,height=300,left=100,top=120')")
-        assert opened.value.evaluate("[outerWidth, screenX, screenY]") == [400, 100, 120]
+        assert opened.value.evaluate("[innerWidth, screenX, screenY]") == [400, 100, 120]
         browser.close()
 
 

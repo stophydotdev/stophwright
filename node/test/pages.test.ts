@@ -10,7 +10,7 @@ const url = await site();
 const WINDOW = `({
   inner: [innerWidth, innerHeight],
   windowFitsScreen: outerWidth <= screen.width && outerHeight <= screen.height,
-  frame: outerHeight > innerHeight && outerWidth === innerWidth,
+  frame: outerHeight > innerHeight && [0, 16].includes(outerWidth - innerWidth),
   screen: [screen.width, screen.height, screen.availHeight],
   scrollbar: innerWidth - document.documentElement.clientWidth,
   webdriver: navigator.webdriver,
@@ -87,7 +87,7 @@ it("a popup has the size and place its page asked for", needsBrowser, async () =
   const opened = page.waitForEvent("popup");
   await page.evaluate("void open('/next', '', 'width=400,height=300,left=100,top=120')");
   const popup = await opened;
-  assert.deepEqual(await popup.evaluate("[outerWidth, screenX, screenY]"), [400, 100, 120]);
+  assert.deepEqual(await popup.evaluate("[innerWidth, screenX, screenY]"), [400, 100, 120]);
   await browser.close();
 });
 
