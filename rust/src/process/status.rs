@@ -17,16 +17,19 @@ pub(crate) fn exited(pid: Pid) -> bool {
     exit_of(pid).is_some()
 }
 
+/// How the process ended, or `None` while it lives. `waitid` on macOS can report a stopped process,
+/// which nobody asked for, and which still lives.
 pub(super) fn exit_of(pid: Pid) -> Option<String> {
     let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
     match waitid(WaitId::Pid(pid), options) {
-        Ok(status) => status.map(|status| match status.exit_status() {
-            Some(code) => format!("exit status: {code}"),
-            None => format!(
-                "signal: {}",
-                status.terminating_signal().unwrap_or_default()
-            ),
-        }),
+        Ok(status) => {
+            let status = status?;
+            let code = status
+                .exit_status()
+                .map(|code| format!("exit status: {code}"));
+            let signal = status.terminating_signal();
+            code.or_else(|| signal.map(|signal| format!("signal: {signal}")))
+        }
         Err(_) => (!alive(pid)).then(|| "gone".to_owned()),
     }
 }
@@ -70,4 +73,31 @@ pub(crate) fn kilobytes(path: &str, name: &str) -> Option<u64> {
     let line = text.lines().find_map(|line| line.strip_prefix(name))?;
     let kilobytes: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
     kilobytes.checked_mul(1024)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+    use std::thread;
+    use std::time::Duration;
+
+    use rustix::process::{Pid, Signal, kill_process};
+
+    use super::{exit_of, wait_for_exit};
+
+    #[test]
+    fn a_stopped_process_lives_and_a_killed_one_does_not() {
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = Pid::from_child(&child);
+        let running = exit_of(pid);
+        kill_process(pid, Signal::STOP).unwrap();
+        thread::sleep(Duration::from_millis(200));
+        let stopped = exit_of(pid);
+        child.kill().unwrap();
+        wait_for_exit(pid);
+        let killed = exit_of(pid);
+        child.wait().unwrap();
+        assert_eq!((running, stopped), (None, None));
+        assert_eq!(killed.as_deref(), Some("signal: 9"));
+    }
 }
