@@ -10,12 +10,20 @@ use std::time::{Duration, Instant};
 
 use super::handshake::read_array;
 use super::lookup::Worker;
+#[cfg(target_os = "linux")]
 use super::owner::opened_by;
 use super::pipe::pipe;
 use super::share::{self, RELAYS, Seat};
 use super::target::read_target;
 use super::traffic::Traffic;
 use super::tunnel::{self, Resolved};
+
+/// Other platforms have no table of socket owners to read, so every local user can use the
+/// relay while the browser runs, and through it the upstream proxy with its login.
+#[cfg(not(target_os = "linux"))]
+const fn opened_by(_client: &TcpStream, _user: u32) -> bool {
+    true
+}
 
 /// How long a client may take to ask for its tunnel.
 const NEGOTIATION_TIMEOUT: Duration = Duration::from_secs(5);

@@ -9,6 +9,7 @@ mod handshake;
 mod held;
 mod local;
 pub(crate) mod lookup;
+#[cfg(target_os = "linux")]
 mod owner;
 mod pipe;
 mod reach;

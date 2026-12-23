@@ -63,7 +63,7 @@ max-returns = 4
 max-statements = 25
 
 [tool.ruff.lint.per-file-ignores]
-"**/.github/check.py" = ["INP001"] # a script, not a package
+"**/.github/*.py" = ["INP001"] # a script, not a package
 "stophwright/*_api.py" = ["ARG002", "F403"] # overrides keep Playwright's signatures; each is Playwright's module under another name
 "tests/**" = [
   "A004",    # scripts import Playwright's TimeoutError

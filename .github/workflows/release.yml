@@ -1,34 +1,47 @@
 name: release
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      package:
-        description: What to publish
-        required: true
-        type: choice
-        options: [python, node, rust]
-      version:
-        description: The version to publish, which has to be the one in the package
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.package }}
+  group: release
   cancel-in-progress: false
 
-env:
-  PACKAGE: ${{ inputs.package }}
-  VERSION: ${{ inputs.version }}
-
 jobs:
-  build:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  versions:
+    needs: ci
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      python: ${{ steps.new.outputs.python }}
+      node: ${{ steps.new.outputs.node }}
+      rust: ${{ steps.new.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Find the versions that are not published yet
+        id: new
+        run: python3 .github/unpublished.py >> "$GITHUB_OUTPUT"
+
+  python:
+    needs: versions
+    if: needs.versions.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,79 +49,35 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.7"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Check the version
-        run: |
-          case $PACKAGE in
-            python) found=$(sed -n 's/^version = "\(.*\)"$/\1/p' python/pyproject.toml) ;;
-            node) found=$(node -p 'require("./node/package.json").version') ;;
-            rust) found=$(cargo metadata --no-deps --format-version 1 --manifest-path rust/Cargo.toml | jq -r '.packages[0].version') ;;
-          esac
-          [ "$found" = "$VERSION" ] || { echo "::error::$PACKAGE is at $found, not $VERSION"; exit 1; }
-      - name: Test
-        run: |
-          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
-          sudo apt-get update -q && sudo apt-get install -yq fonts-dejavu-core
-          case $PACKAGE in
-            python) cd python && uv sync --group dev && uv run stophwright install --with-deps && uv run pytest ;;
-            node) cd node && npm ci && npm run build && node dist/command.js install --with-deps && npm test ;;
-            rust) cd rust && cargo run --locked --features cli -- install && cargo test --locked ;;
-          esac
-      - name: Build
-        run: |
-          mkdir dist
-          case $PACKAGE in
-            python) uv build --out-dir dist python ;;
-            node) npm pack ./node --pack-destination dist ;;
-            rust) (cd rust && cargo package --locked) && cp rust/target/package/*.crate dist/ ;;
-          esac
-          (cd dist && sha256sum -- *)
-      - uses: actions/upload-artifact@v7
-        with:
-          name: package
-          path: dist/*
-          if-no-files-found: error
+      - run: uv build --out-dir dist python && rm -f dist/.gitignore
+      - run: uv publish --trusted-publishing always dist/*
 
-  pypi:
-    needs: build
-    if: inputs.package == 'python'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment: pypi
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: package
-          path: dist
-      - run: rm -f dist/.gitignore
-      - uses: pypa/gh-action-pypi-publish@release/v1
-
-  npm:
-    needs: build
-    if: inputs.package == 'node'
+  node:
+    needs: versions
+    if: needs.versions.outputs.node == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: npm
     permissions:
+      contents: read
       id-token: write
+    defaults:
+      run:
+        working-directory: node
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: package
-          path: dist
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: npm publish ./dist/*.tgz --access public
+      - run: npm ci
+      - run: npm publish --access public
 
-  crates:
-    needs: build
-    if: inputs.package == 'rust'
+  rust:
+    needs: versions
+    if: needs.versions.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: crates
@@ -121,6 +90,7 @@ jobs:
           persist-credentials: false
       - uses: rust-lang/crates-io-auth-action@v1
         id: auth
-      - run: cargo publish --locked --manifest-path rust/Cargo.toml
+      - run: cargo publish --locked
+        working-directory: rust
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

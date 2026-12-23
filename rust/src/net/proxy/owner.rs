@@ -11,7 +11,6 @@ use std::net::{SocketAddrV4, TcpStream};
 ///
 /// `sock_diag` netlink takes one lookup, however many sockets the machine has. Where it cannot be
 /// used, `/proc/net/tcp` and `/proc/net/tcp6` list one row per socket.
-#[cfg(target_os = "linux")]
 pub(crate) fn opened_by(client: &TcpStream, user: u32) -> bool {
     let (Ok(V4(from)), Ok(V4(to))) = (client.peer_addr(), client.local_addr()) else {
         return false;
@@ -22,13 +21,6 @@ pub(crate) fn opened_by(client: &TcpStream, user: u32) -> bool {
     }
 }
 
-/// Other platforms have no table of socket owners to read, so every local user can use the
-/// relay while the browser runs, and through it the upstream proxy with its login.
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn opened_by(_client: &TcpStream, _user: u32) -> bool {
-    true
-}
-
 const SOCK_DIAG_BY_FAMILY: u16 = 20;
 const NLMSG_ERROR: u16 = 2;
 const NLM_F_REQUEST: u16 = 1;
@@ -37,7 +29,6 @@ const IPPROTO_TCP: u8 = 6;
 const FAMILIES: [u8; 2] = [2, 10];
 
 /// The owner of the TCP socket from `from` to `to`, or `None` when the kernel has no such socket.
-#[cfg(target_os = "linux")]
 fn looked_up(from: SocketAddrV4, to: SocketAddrV4) -> io::Result<Option<u32>> {
     use rustix::net::{AddressFamily, SocketFlags, SocketType, netlink, socket_with};
     let diag = SocketType::DGRAM;
@@ -57,7 +48,6 @@ fn looked_up(from: SocketAddrV4, to: SocketAddrV4) -> io::Result<Option<u32>> {
 }
 
 /// Returns the found socket's own port, its peer's port and its owner.
-#[cfg(target_os = "linux")]
 fn ask(
     socket: &std::os::fd::OwnedFd,
     family: u8,
@@ -108,7 +98,6 @@ fn ask(
 
 /// The kernel prints each 32-bit word of an address as it sits in memory, and the v6 table shows an
 /// IPv4 address as `::ffff:a.b.c.d`.
-#[cfg(target_os = "linux")]
 fn listed(from: SocketAddrV4, to: SocketAddrV4) -> Option<u32> {
     use std::io::{BufRead, BufReader};
 
@@ -130,7 +119,6 @@ fn listed(from: SocketAddrV4, to: SocketAddrV4) -> Option<u32> {
 }
 
 #[cfg(test)]
-#[cfg(target_os = "linux")]
 mod tests {
     use std::net::SocketAddr::V4;
     use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};

@@ -225,7 +225,7 @@ def test_the_callers_viewport_and_switches_win(site: str, args: list[str]) -> No
         assert page.viewport_size == {"width": 800, "height": 600}
         assert cast("int", page.evaluate("innerWidth")) == 800
         page = browser.new_page()
-        assert cast("int", page.evaluate("outerWidth")) == (900 if args else 1280)
+        assert cast("int", page.evaluate("outerWidth")) in ({900} if args else {1280, 1296})
         page.set_viewport_size({"width": 700, "height": 500})
         assert cast("int", page.evaluate("innerWidth")) == 700
         browser.close()

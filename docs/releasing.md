@@ -1,14 +1,14 @@
 # Releasing
 
-For maintainers. Start the `release` workflow by hand on `main`, with the package and its version. It tests, builds and publishes that one package. No token is stored: each registry trusts this repository, `release.yml` and an environment.
+For maintainers. Raise the version of a package and merge it to `main`. The `release` workflow tests everything on every platform, then publishes each package whose version its registry does not have. A version that is out already is left alone.
 
-| Package | Environment | Before the first release |
+| Package | Version | Environment |
 |---|---|---|
-| Python | `pypi` | Add a pending publisher for `stophwright` on PyPI. It does not reserve the name. |
-| Node.js | `npm` | Publish the first version from a signed-in computer, then add the trusted publisher: npm needs the package to exist. |
-| Rust | `crates` | The same, for crates.io. |
+| Python | `python/pyproject.toml` | `pypi` |
+| Node.js | `node/package.json` and `node/package-lock.json`: run `npm version --no-git-tag-version` | `npm` |
+| Rust | `rust/Cargo.toml` and `rust/Cargo.lock` | `crates` |
 
-Give each environment a required reviewer in the repository's settings.
+No token is stored. Each registry has a trusted publisher for the owner `stophydotdev`, the repository `stophwright`, the workflow `release.yml` and the environment above. If a job fails, fix the cause and run it again: nothing is published twice.
 
 ## What belongs in this repository
 
