@@ -1,0 +1,96 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "root": true,
+  "files": {
+    "includes": ["src/**", "test/**", "driver/**", "*.json", "!package-lock.json"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 100
+  },
+  "linter": {
+    "domains": {
+      "project": "all",
+      "types": "all"
+    },
+    "rules": {
+      "preset": "all",
+      "a11y": "off",
+      "complexity": {
+        "preset": "all",
+        "noExcessiveCognitiveComplexity": {
+          "level": "error",
+          "options": {
+            "maxAllowedComplexity": 8
+          }
+        },
+        "noExcessiveLinesPerFunction": {
+          "level": "error",
+          "options": {
+            "maxLines": 40
+          }
+        },
+        "useLiteralKeys": "off"
+      },
+      "correctness": {
+        "preset": "all",
+        "noNodejsModules": "off",
+        "noUnresolvedImports": "off",
+        "useQwikValidLexicalScope": "off"
+      },
+      "performance": {
+        "preset": "all",
+        "noBarrelFile": "off",
+        "noDelete": "off",
+        "noReExportAll": "off"
+      },
+      "security": {
+        "preset": "all",
+        "noSecrets": "off"
+      },
+      "style": {
+        "preset": "all",
+        "noDefaultExport": "off",
+        "noProcessEnv": "off",
+        "noTernary": "off",
+        "useBlockStatements": "off",
+        "useExportsLast": "off",
+        "useNamingConvention": "off"
+      },
+      "suspicious": {
+        "preset": "all"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["test/**"],
+      "linter": {
+        "rules": {
+          "performance": {
+            "noAwaitInLoops": "off",
+            "useTopLevelRegex": "off"
+          },
+          "style": {
+            "noMagicNumbers": "off",
+            "useGlobalThis": "off"
+          },
+          "suspicious": {
+            "noMisplacedAssertion": "off",
+            "noPlaywrightWaitForTimeout": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["driver/runtime.cjs"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noMagicNumbers": "off"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,133 @@
+[package]
+name = "stophwright"
+description = "Loads web pages in Chromium from Rust with few signs of automation: a browser pool, proxies, sessions and ad blocking."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/stophydotdev/stophwright"
+readme = "README.md"
+exclude = ["/clippy.toml", "/rust-toolchain.toml", "/examples/scale/Dockerfile"]
+keywords = ["scraping", "browser", "chromium", "stealth", "headless"]
+categories = ["web-programming", "web-programming::http-client"]
+
+[package.metadata.docs.rs]
+features = ["install"]
+
+[features]
+## `install()`, which downloads the browser.
+install = ["dep:sha2", "dep:zip"]
+## The `stophwright` program.
+cli = ["install"]
+
+[dependencies]
+adblock = { version = "=0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+base64 = "0.23.1"
+chacha20poly1305 = "0.11.0"
+getrandom = "0.4.4"
+percent-encoding = "2.3.2"
+r2d2 = "0.8"
+rustix = { version = "1", features = ["event", "fs", "net", "pipe", "process"] }
+rustls = "0.23"
+rustls-platform-verifier = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = { version = "0.11.0", optional = true }
+tungstenite = "0.30.0"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier", "socks-proxy"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[[bin]]
+name = "stophwright"
+required-features = ["cli"]
+
+[[example]]
+name = "scale"
+path = "examples/scale/main.rs"
+test = true
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unreachable_pub = "deny"
+unused_crate_dependencies = "deny"
+unused_qualifications = "deny"
+let_underscore_drop = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+[lints.clippy]
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }
+complexity = { level = "deny", priority = -1 }
+perf = { level = "deny", priority = -1 }
+style = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+option_if_let_else = "allow"
+redundant_pub_crate = "allow"
+needless_pass_by_ref_mut = "allow"
+significant_drop_tightening = "allow"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+as_conversions = "deny"
+assertions_on_result_states = "deny"
+await_holding_lock = "deny"
+clone_on_ref_ptr = "deny"
+cognitive_complexity = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+empty_enum_variants_with_brackets = "deny"
+empty_structs_with_brackets = "deny"
+excessive_nesting = "deny"
+exit = "deny"
+expect_used = "deny"
+format_push_string = "deny"
+get_unwrap = "deny"
+if_then_some_else_none = "deny"
+ignore_without_reason = "deny"
+indexing_slicing = "deny"
+infinite_loop = "deny"
+large_futures = "deny"
+let_underscore_future = "deny"
+let_underscore_must_use = "deny"
+lossy_float_literal = "deny"
+map_err_ignore = "deny"
+mem_forget = "deny"
+panic = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+pub_without_shorthand = "deny"
+rc_buffer = "deny"
+rc_mutex = "deny"
+redundant_clone = "deny"
+redundant_type_annotations = "deny"
+renamed_function_params = "deny"
+rest_pat_in_fully_bound_structs = "deny"
+same_name_method = "deny"
+semicolon_inside_block = "deny"
+shadow_unrelated = "deny"
+should_panic_without_expect = "deny"
+str_to_string = "deny"
+string_slice = "deny"
+tests_outside_test_module = "deny"
+todo = "deny"
+try_err = "deny"
+unimplemented = "deny"
+unnecessary_struct_initialization = "deny"
+unneeded_field_pattern = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
+verbose_file_reads = "deny"
+wildcard_enum_match_arm = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

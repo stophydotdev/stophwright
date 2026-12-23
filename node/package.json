@@ -1,0 +1,51 @@
+{
+  "name": "stophwright",
+  "version": "0.1.0",
+  "description": "A browser library for scraping and AI agents. It drives Chromium or Google Chrome with few signs of automation.",
+  "keywords": [
+    "playwright",
+    "chromium",
+    "stealth",
+    "scraping",
+    "browser-automation"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stophydotdev/stophwright.git",
+    "directory": "node"
+  },
+  "bugs": "https://github.com/stophydotdev/stophwright/issues",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "stophwright": "dist/command.js"
+  },
+  "files": [
+    "dist",
+    "driver"
+  ],
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "prepack": "tsc",
+    "check": "biome ci --error-on-warnings --diagnostic-level=info . && tsc -p tsconfig.check.json",
+    "test": "tsc && node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

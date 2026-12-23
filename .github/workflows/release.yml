@@ -1,0 +1,126 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: What to publish
+        required: true
+        type: choice
+        options: [python, node, rust]
+      version:
+        description: The version to publish, which has to be the one in the package
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.package }}
+  cancel-in-progress: false
+
+env:
+  PACKAGE: ${{ inputs.package }}
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.7"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check the version
+        run: |
+          case $PACKAGE in
+            python) found=$(sed -n 's/^version = "\(.*\)"$/\1/p' python/pyproject.toml) ;;
+            node) found=$(node -p 'require("./node/package.json").version') ;;
+            rust) found=$(cargo metadata --no-deps --format-version 1 --manifest-path rust/Cargo.toml | jq -r '.packages[0].version') ;;
+          esac
+          [ "$found" = "$VERSION" ] || { echo "::error::$PACKAGE is at $found, not $VERSION"; exit 1; }
+      - name: Test
+        run: |
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update -q && sudo apt-get install -yq fonts-dejavu-core
+          case $PACKAGE in
+            python) cd python && uv sync --group dev && uv run stophwright install --with-deps && uv run pytest ;;
+            node) cd node && npm ci && npm run build && node dist/command.js install --with-deps && npm test ;;
+            rust) cd rust && cargo run --locked --features cli -- install && cargo test --locked ;;
+          esac
+      - name: Build
+        run: |
+          mkdir dist
+          case $PACKAGE in
+            python) uv build --out-dir dist python ;;
+            node) npm pack ./node --pack-destination dist ;;
+            rust) (cd rust && cargo package --locked) && cp rust/target/package/*.crate dist/ ;;
+          esac
+          (cd dist && sha256sum -- *)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: dist/*
+          if-no-files-found: error
+
+  pypi:
+    needs: build
+    if: inputs.package == 'python'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: dist
+      - run: rm -f dist/.gitignore
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  npm:
+    needs: build
+    if: inputs.package == 'node'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm publish ./dist/*.tgz --access public
+
+  crates:
+    needs: build
+    if: inputs.package == 'rust'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: crates
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - run: cargo publish --locked --manifest-path rust/Cargo.toml
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

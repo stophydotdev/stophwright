@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { test as it } from "node:test";
+
+import { chromium, type Page } from "stophwright";
+
+import { folder, needsBrowser, site } from "./site.ts";
+
+const url = await site();
+
+async function inPage(run: (page: Page) => Promise<void>): Promise<void> {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${url}/noisy`);
+    await run(page);
+  } finally {
+    await browser.close();
+  }
+}
+
+it("an exposed function is all that a page gets", needsBrowser, () =>
+  inPage(async (page) => {
+    const names = () => page.evaluate(() => Object.getOwnPropertyNames(window));
+    const before = new Set(await names());
+    await page.exposeFunction("double", (number: number) => number * 2);
+    assert.deepEqual(
+      (await names()).filter((name) => !before.has(name)),
+      ["double"],
+    );
+    assert.equal(await page.evaluate("double(21)"), 42);
+    await page.setContent("<p>new</p>");
+    assert.equal(await page.evaluate("double(4)"), 8);
+  }),
+);
+
+it("going back returns the page and its response", needsBrowser, () =>
+  inPage(async (page) => {
+    await page.goto(url);
+    const response = await page.goBack();
+    assert.equal(response?.status(), 200);
+    assert.match(await response.text(), /Noisy/u);
+  }),
+);
+
+it("a listener does not keep a script from reading past messages", needsBrowser, () =>
+  inPage(async (page) => {
+    await page.waitForTimeout(300);
+    page.on("console", String);
+    const messages = await page.consoleMessages();
+    assert.deepEqual(
+      messages.map((message) => message.text()),
+      ["early", "late"],
+    );
+  }),
+);
+
+it(
+  "messages and errors reach a script that asks late and one that listens",
+  needsBrowser,
+  async () => {
+    await inPage(async (page) => {
+      await page.waitForTimeout(300);
+      assert.deepEqual(
+        (await page.consoleMessages()).map((message) => message.text()),
+        ["early", "late"],
+      );
+      assert.deepEqual(
+        (await page.pageErrors()).map((error) => error.message),
+        ["broken"],
+      );
+    });
+    await inPage(async (page) => {
+      const heard: string[] = [];
+      page.on("pageerror", (error) => heard.push(error.message));
+      page.on("console", (message) => heard.push(message.text()));
+      await page.reload();
+      await page.waitForTimeout(300);
+      assert.deepEqual(heard, ["early", "late", "broken"]);
+    });
+  },
+);
+
+it("every rewrite still fits a script of the installed Playwright", () => {
+  const require = createRequire(import.meta.url);
+  const bundle = readFileSync(
+    join(dirname(require.resolve("playwright-core/package.json")), "lib/coreBundle.js"),
+    "utf8",
+  );
+  const { REWRITTEN } = require("../driver/scripts.cjs") as { REWRITTEN: string[] };
+  assert.deepEqual(
+    REWRITTEN.filter((text) => !bundle.includes(text)),
+    [],
+  );
+});
+
+it("a browser that dies during a long answer takes nothing with it", needsBrowser, async () => {
+  const [dying, healthy] = await Promise.all([chromium.launchServer(), chromium.launch()]);
+  const page = await (await chromium.connect(dying.wsEndpoint())).newPage();
+  const answer = page.evaluate("'x'.repeat(2e8)").then(
+    () => "answered",
+    () => "failed",
+  );
+  await page.waitForTimeout(500).catch(() => undefined);
+  await dying.kill();
+  assert.equal(await answer, "failed");
+  assert.equal(await (await healthy.newPage()).evaluate("1 + 1"), 2);
+  await healthy.close();
+});
+
+it("a macOS version has three numbers, as in Chromium", () => {
+  const { threeNumbers } = createRequire(import.meta.url)("../driver/disguise.cjs") as {
+    threeNumbers: (version: string) => string;
+  };
+  assert.deepEqual(["26", "15.5", "15.5.1"].map(threeNumbers), ["26.0.0", "15.5.0", "15.5.1"]);
+});
+
+it("a browser is asked for its version once, and a script in front of one every time", {
+  skip: process.platform === "win32" && "Windows reads the version from a folder",
+}, () => {
+  const home = folder();
+  const file = join(home, "chrome");
+  const asked = join(home, "asked");
+  const script = `#!/bin/sh\necho >> "${asked}"\necho "Google Chrome 159.0.8154.112"\nexit\n`;
+  const filter = createRequire(import.meta.url).resolve("../driver/disguise.cjs");
+  const name = `const args = ["--headless", "end"];
+      require(${JSON.stringify(filter)}).hideHeadless(${JSON.stringify(file)}, args, [{ name: "chromium", revision: "1" }]);
+      console.log(args[1])`;
+  const start = () =>
+    execFileSync(process.execPath, ["-e", name], {
+      encoding: "utf8",
+      env: { ...process.env, STOPHWRIGHT_HOME: home },
+    });
+  for (const [size, times] of [
+    [60_000_000, 1],
+    [script.length, 2],
+  ] as const) {
+    writeFileSync(asked, "");
+    writeFileSync(file, script, { mode: 0o755 });
+    truncateSync(file, size);
+    for (const agent of [start(), start()]) assert.match(agent, /Chrome\/159\.0\.0\.0/u);
+    assert.equal(readFileSync(asked, "utf8").length, times);
+  }
+});
