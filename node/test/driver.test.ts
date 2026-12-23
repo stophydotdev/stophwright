@@ -75,6 +75,7 @@ it(
       );
     });
     await inPage(async (page) => {
+      await page.waitForTimeout(300);
       const heard: string[] = [];
       page.on("pageerror", (error) => heard.push(error.message));
       page.on("console", (message) => heard.push(message.text()));

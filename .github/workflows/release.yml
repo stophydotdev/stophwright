@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
@@ -39,6 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: pypi
+    concurrency: release-python
     permissions:
       contents: read
       id-token: write
@@ -58,6 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: npm
+    concurrency: release-node
     permissions:
       contents: read
       id-token: write
@@ -81,6 +79,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: crates
+    concurrency: release-rust
     permissions:
       contents: read
       id-token: write
