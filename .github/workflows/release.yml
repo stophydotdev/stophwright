@@ -2,19 +2,13 @@ name: release
 
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
+    tags: ["v*"]
 
 permissions:
   contents: read
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
   versions:
-    needs: ci
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -22,16 +16,25 @@ jobs:
       node: ${{ steps.new.outputs.node }}
       rust: ${{ steps.new.outputs.rust }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Find the versions that are not published yet
+      - name: Refuse a tag on a commit that is not on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: Find the packages that are not published yet
         id: new
-        run: python3 .github/unpublished.py >> "$GITHUB_OUTPUT"
+        run: python3 .github/unpublished.py "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
-  python:
+  test-python:
     needs: versions
     if: needs.versions.outputs.python == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      package: python
+
+  python:
+    needs: test-python
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: pypi
@@ -40,18 +43,24 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.7"
       - run: uv build --out-dir dist python && rm -f dist/.gitignore
       - run: uv publish --trusted-publishing always dist/*
 
-  node:
+  test-node:
     needs: versions
     if: needs.versions.outputs.node == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      package: node
+
+  node:
+    needs: test-node
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: npm
@@ -63,19 +72,25 @@ jobs:
       run:
         working-directory: node
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm publish --access public
 
-  rust:
+  test-rust:
     needs: versions
     if: needs.versions.outputs.rust == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      package: rust
+
+  rust:
+    needs: test-rust
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: crates
@@ -84,10 +99,10 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rust-lang/crates-io-auth-action@v1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
       - run: cargo publish --locked
         working-directory: rust

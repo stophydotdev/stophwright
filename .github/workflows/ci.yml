@@ -2,39 +2,54 @@ name: ci
 
 on:
   pull_request:
+  workflow_dispatch:
   workflow_call:
+    inputs:
+      package:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}-${{ inputs.package }}
   cancel-in-progress: true
 
 jobs:
   repository:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      python: ${{ steps.packages.outputs.python }}
+      node: ${{ steps.packages.outputs.node }}
+      rust: ${{ steps.packages.outputs.rust }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - name: Find the packages to test
+        id: packages
+        env:
+          ASKED: ${{ inputs.package }}
+        run: python3 .github/packages.py $ASKED >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.7"
       - run: python3 .github/check.py
       - run: python3 .github/llms.py --check
       - run: uvx ruff@0.17.6 check --config python/pyproject.toml .github
+      - run: uvx ruff@0.17.6 format --check --config python/pyproject.toml .github
 
   python:
+    needs: repository
+    if: needs.repository.outputs.python == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
-        python: ["3.11", "3.14"]
-        include:
-          - os: macos-15-intel
-            python: "3.14"
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2025", "macos-15-intel"]') }}
+        python: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11", "3.14"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -42,10 +57,10 @@ jobs:
         shell: bash
         working-directory: python
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.7"
           python-version: ${{ matrix.python }}
@@ -59,14 +74,13 @@ jobs:
       - run: uv run pytest
 
   node:
+    needs: repository
+    if: needs.repository.outputs.node == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
-        node: [22, 24]
-        include:
-          - os: macos-15-intel
-            node: 24
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2025", "macos-15-intel"]') }}
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '[22]' || '[22, 24]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -74,10 +88,10 @@ jobs:
         shell: bash
         working-directory: node
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
@@ -90,6 +104,8 @@ jobs:
 
   own-chrome:
     name: Google Chrome on ${{ matrix.os }}
+    needs: repository
+    if: github.event_name != 'pull_request' && (needs.repository.outputs.python == 'true' || needs.repository.outputs.node == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -103,16 +119,17 @@ jobs:
     env:
       CHROME: ${{ matrix.chrome }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.7"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - name: Python
+        if: needs.repository.outputs.python == 'true'
         shell: bash
         working-directory: python
         run: |
@@ -127,6 +144,7 @@ jobs:
               assert page.title() == "one"
           EOF
       - name: Node
+        if: needs.repository.outputs.node == 'true'
         shell: bash
         working-directory: node
         run: |
@@ -140,14 +158,16 @@ jobs:
             await browser.close();'
 
   rust:
+    needs: repository
+    if: needs.repository.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15-intel]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Format
@@ -164,3 +184,13 @@ jobs:
           cargo run --locked --features cli -- install
           if [ "$RUNNER_OS" = macOS ]; then export RUST_TEST_THREADS=1; fi
           cargo test --locked
+
+  check:
+    needs: [repository, python, node, own-chrome, rust]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job above failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

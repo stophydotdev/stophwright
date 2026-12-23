@@ -1,0 +1,32 @@
+name: Bug report
+description: stophwright crashes, fails or does something other than its docs say.
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Code that shows it
+      description: The smallest program that fails. Remove passwords, cookies and proxy logins.
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      options: [Python, Node.js, Rust]
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: The version of stophwright, the operating system, and the browser if you chose one.
+    validations:
+      required: true
