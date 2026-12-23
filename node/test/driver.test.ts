@@ -38,12 +38,19 @@ it("an exposed function is all that a page gets", needsBrowser, () =>
   }),
 );
 
-it("going back returns the page and its response", needsBrowser, () =>
+it("going back shows the page as it was left", needsBrowser, () =>
   inPage(async (page) => {
+    await page.exposeFunction("double", (number: number) => number * 2);
+    await page.evaluate(() => {
+      addEventListener("pageshow", (event) => {
+        document.title = `restored: ${String(event.persisted)}`;
+      });
+    });
     await page.goto(url);
-    const response = await page.goBack();
-    assert.equal(response?.status(), 200);
-    assert.match(await response.text(), /Noisy/u);
+    await page.exposeFunction("triple", (number: number) => number * 3);
+    assert.equal(await page.goBack(), null);
+    assert.equal(await page.title(), "restored: true");
+    assert.deepEqual(await page.evaluate("Promise.all([double(5), triple(5)])"), [10, 15]);
   }),
 );
 

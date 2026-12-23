@@ -2,6 +2,7 @@
 
 const { Bindings } = require("./bindings.cjs");
 const { contextOf, Contexts } = require("./contexts.cjs");
+const { History, holds, leave } = require("./history.cjs");
 const { atMost } = require("./limit.cjs");
 const { Session, UTILITY_WORLD_NAME } = require("./session.cjs");
 
@@ -34,6 +35,7 @@ class Runtime {
     this.targets = new Map();
     this.sessions = new Map();
     this.bindings = new Bindings(pipe);
+    this.history = new History(pipe, this);
     this.lookups = new Contexts(pipe, (sessionId, context) => this.report(sessionId, context));
     this.commands = {
       "Page.addScriptToEvaluateOnNewDocument": (text) => this.addScript(text),
@@ -48,13 +50,14 @@ class Runtime {
       "Page.frameAttached": (event, frame) => this.frameAttached(event, frame),
       "Page.frameDetached": (event) => this.frameDetached(event),
       "Page.frameNavigated": (event, frame) => this.frameNavigated(event, frame),
+      "Page.frameStartedNavigating": (event) => this.navigationStarted(event),
       "Runtime.bindingCalled": (event, frame) => this.bindingCalled(event, frame),
       "Runtime.consoleAPICalled": (event) => this.messageLogged(event),
       "Runtime.exceptionThrown": (event, frame) => this.errorThrown(event, frame),
-      "Runtime.executionContextCreated": (event) => this.contextCreated(event),
+      "Runtime.executionContextCreated": (event, frame) => this.contextCreated(event, frame),
       "Runtime.executionContextDestroyed": (event) => this.contextDestroyed(event),
       "Runtime.executionContextsCleared": (event) => this.contextsCleared(event),
-      "Target.attachedToTarget": (event) => this.targetAttached(event),
+      "Target.attachedToTarget": (event, frame) => this.targetAttached(event, frame),
       "Target.detachedFromTarget": (event) => this.targetDetached(event),
     };
   }
@@ -159,7 +162,12 @@ class Runtime {
 
   find(sessionId, frameId, url) {
     const session = this.sessions.get(sessionId);
-    const opened = session.openDocument(frameId, url);
+    session.openDocument(frameId, url);
+    this.lookUp(sessionId, session, frameId);
+  }
+
+  lookUp(sessionId, session, frameId) {
+    const opened = session.documents.get(frameId);
     if (session.worldName) session.track(this.lookups.find(sessionId, session, opened));
   }
 
@@ -167,7 +175,8 @@ class Runtime {
     const session = this.sessions.get(sessionId);
     if (!session || session.contexts.has(context.id)) return;
     session.addContext(context);
-    this.bindings.connect(sessionId, session, context.id);
+    const { isRestored } = session.documents.get(context.auxData.frameId);
+    this.bindings[isRestored ? "restore" : "connect"](sessionId, session, context.id);
     this.pipe.emit({ method: "Runtime.executionContextCreated", params: { context }, sessionId });
     for (const call of session.takeEarlyCalls(context.id)) this.pipe.forward(call);
   }
@@ -193,12 +202,13 @@ class Runtime {
     }
   }
 
-  targetAttached({ params }) {
+  targetAttached({ params, sessionId }, frame) {
     this.targets.set(params.sessionId, params.targetInfo);
-    return false;
+    return holds(this.sessions.get(sessionId), params, frame);
   }
 
-  targetDetached({ params }) {
+  targetDetached({ params, sessionId }) {
+    leave(this.sessions.get(sessionId), params.targetId);
     this.targets.delete(params.sessionId);
     this.sessions.delete(params.sessionId);
     this.pipe.forgetReplies(params.sessionId);
@@ -218,15 +228,22 @@ class Runtime {
     return false;
   }
 
+  navigationStarted({ params, sessionId }) {
+    this.history.started(this.sessions.get(sessionId), params);
+    return false;
+  }
+
   frameNavigated({ params, sessionId }, frame) {
     const { id, url } = params.frame;
-    if (!this.isQuiet(sessionId)) {
-      this.sessions.get(sessionId)?.openDocument(id, url);
-      return false;
-    }
-    this.endContexts(sessionId, this.sessions.get(sessionId).dropContexts(params.frame));
+    const session = this.sessions.get(sessionId);
+    if (!session) return false;
+    const isRoot = id === session.rootFrameId;
+    if (isRoot) session.documents.clear();
+    if (!session.enabled) this.endContexts(sessionId, session.dropContexts(params.frame));
     this.pipe.forward(frame);
-    this.find(sessionId, id, url);
+    session.openDocument(id, url);
+    if (isRoot) this.history.arrived(sessionId, session, params.type);
+    if (!session.enabled) this.lookUp(sessionId, session, id);
     return true;
   }
 
@@ -240,9 +257,10 @@ class Runtime {
     }
   }
 
-  contextCreated({ params: { context }, sessionId }) {
+  contextCreated({ params: { context }, sessionId }, frame) {
     const session = this.sessions.get(sessionId);
     if (!session) return false;
+    session.returning?.contexts.push({ frameId: context.auxData?.frameId, frame });
     if (session.contexts.has(context.id)) return true;
     session.addContext(context);
     this.bindings.connect(sessionId, session, context.id);

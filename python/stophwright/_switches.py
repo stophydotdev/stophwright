@@ -16,6 +16,7 @@ built in.
 """
 
 OBSERVABLE = (
+    "--disable-back-forward-cache",
     "--disable-component-extensions-with-background-pages",
     "--disable-field-trial-config",
     "--disable-ipc-flooding-protection",

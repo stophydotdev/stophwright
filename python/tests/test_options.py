@@ -34,6 +34,8 @@ def test_the_callers_launch_options_stay_and_their_switches_come_last() -> None:
     own = launch_options({"args": ["--webrtc-ip-handling-policy=default"]})
     for ready in (everything, own):
         assert not set(WEBRTC_PROXY_ONLY) & set(cast("list[str]", ready["args"]))
+    observable = launch_options({"args": [OBSERVABLE[0]]})
+    assert observable["ignore_default_args"] == [*OBSERVABLE[1:]]
 
 
 def test_without_a_browser_of_their_own_the_caller_gets_all_of_chromium() -> None:

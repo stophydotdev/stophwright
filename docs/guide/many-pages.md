@@ -42,6 +42,11 @@ console.log(await Promise.all(urls.map(title)));
 
 Nothing here limits how many run at once. A page uses the CPU while it loads, so past a few per core each one only gets slower. Close every context you open.
 
+Two things to know about tabs:
+
+- **One tab per context.** Tabs of one context share storage, so a site can find that two of its tabs both say they have focus.
+- **A new page for each address.** Chromium keeps the last pages of a tab in memory, to show them again when you go back. Twenty large pages one after another in one tab took 1.2 GiB, against 0.9 GiB without that. If you never go back, pass `--disable-back-forward-cache` in `args`.
+
 ## Rust
 
 Call `read` from as many threads as you like. The pool runs as many as the machine can take, and the others wait:

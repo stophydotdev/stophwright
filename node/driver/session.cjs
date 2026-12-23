@@ -18,6 +18,9 @@ class Session {
     this.lookups = new Set();
     this.earlyCalls = [];
     this.pastErrors = [];
+    this.bindingScripts = [];
+    this.leftTargets = new Set();
+    this.returning = undefined;
   }
 
   /** Resolves once every context that is being looked for is found, or its frame is gone. */

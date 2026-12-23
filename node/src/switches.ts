@@ -12,6 +12,7 @@ export const BRAND_KEYS: Readonly<Record<string, string>> = {
 
 /** Playwright's default switches that a page can measure. */
 export const OBSERVABLE: readonly string[] = [
+  "--disable-back-forward-cache",
   "--disable-component-extensions-with-background-pages",
   "--disable-field-trial-config",
   "--disable-ipc-flooding-protection",

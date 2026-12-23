@@ -4,7 +4,7 @@
 
 A fast browser library for scraping and AI agents: Playwright's API on normal Chromium or Google Chrome, without the signs that give a script away.
 
-- **Harder to detect.** Our test page finds 2 of 21 signs of a script. It finds 16 with Playwright and 5 with Patchright.
+- **Harder to detect.** Our test page finds 1 of 21 signs of a script. It finds 16 with Playwright and 5 with Patchright.
 - **Cheaper to run.** 1.7 times the pages per second of Patchright, for half the browser CPU and 30% less browser memory.
 - **All of Playwright.** Console messages, the page's own variables and init scripts keep working.
 - **Safer by default.** Chromium's sandbox stays on, and WebRTC never goes around your proxy.
@@ -51,9 +51,9 @@ Our test page looks for 21 signs. These are the ones that tell the libraries apa
 | The page is as large as the screen | **hidden** | seen | seen |
 | No scrollbars | **hidden** | seen | seen |
 | Embedded sites share storage | **hidden** | seen | seen |
-| Going back loads the page again | seen | hidden | seen |
+| Going back loads the page again | **hidden** | hidden | seen |
 | Two tabs both have focus | seen | seen | seen |
-| **Signs found in all** | **2 of 21** | 5 of 21 | 16 of 21 |
+| **Signs found in all** | **1 of 21** | 5 of 21 | 16 of 21 |
 
 These are our own checks, headless, with each library's default settings. With a visible window, as its guide advises, Patchright shows 2. We have not measured protected websites yet. The checks ran with the Python package, which hides the script with the same files.
 
@@ -136,6 +136,7 @@ console.log(await Promise.all(urls.map(title)));
 - **Page size.** A page fills a real window, 1280 by 720, so `page.viewportSize()` is `null`. Set `viewport` and Playwright emulates it as always, which a page can notice.
 - **Scrollbars, popups and embedded sites** behave as in Chrome: 15 pixels wide, only after a click, and with storage of their own.
 - **WebRTC** never goes around a proxy, which would show your own address. To test a WebRTC app, pass `args: ["--webrtc-ip-handling-policy=default"]`.
+- **Going back** shows the page as you left it, as in Chrome. Nothing loads, so `goBack()` returns `null`. To load it again, pass `args: ["--disable-back-forward-cache"]`.
 - **Firefox and WebKit** refuse to launch. Import those from `playwright`.
 - **Joining a browser** with `connect()` or `connectOverCDP()` is Playwright's own, and hides nothing.
 - **Test runner.** `@playwright/test` imports Playwright itself, so its tests do not use stophwright.

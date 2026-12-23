@@ -3,7 +3,7 @@
 const { randomBytes } = require("node:crypto");
 
 const { atMost } = require("./limit.cjs");
-const { connectBindings, startsBindings } = require("./scripts.cjs");
+const { connectBindings, startsBindings, usesBindings } = require("./scripts.cjs");
 
 const NAME_BYTES = 8;
 const INIT_SCRIPT = '"method":"Page.addScriptToEvaluateOnNewDocument"';
@@ -20,15 +20,27 @@ class Bindings {
   /** Playwright adds a function to a page's later documents, then to the contexts it knows of, and
    * leaves out the others without a word. So its first command is answered once it knows them all. */
   handlesCommand(text, sessions) {
-    if (!startsBindings(text)) return false;
-    const { id, sessionId } = JSON.parse(text);
+    if (!usesBindings(text)) return false;
+    const { id, params, sessionId } = JSON.parse(text);
     const session = sessions.get(sessionId);
     if (!session) return false;
+    if (text.includes(INIT_SCRIPT)) session.bindingScripts.push(params.source);
+    if (!startsBindings(text)) return false;
     session.hasBindings = true;
     if (text.includes(INIT_SCRIPT)) this.pipe.replies.set(id, () => atMost(session.lookedUp()));
     this.pipe.write(text);
     for (const contextId of session.pageContexts()) this.connect(sessionId, session, contextId);
     return true;
+  }
+
+  /** A page that Chromium shows again lacks the functions added since it was left. */
+  restore(sessionId, session, contextId) {
+    if (!session.isPageContext(contextId)) return;
+    for (const expression of session.bindingScripts) {
+      const params = { contextId, expression, includeCommandLineAPI: true };
+      this.pipe.send(sessionId, "Runtime.evaluate", params);
+    }
+    this.connect(sessionId, session, contextId);
   }
 
   connect(sessionId, session, executionContextId) {

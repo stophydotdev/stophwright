@@ -53,6 +53,8 @@ it("the caller's launch options stay and their switches come last", () => {
   const everything = launchOptions({ executablePath: "/chrome", ignoreDefaultArgs: true });
   assert.equal(everything.ignoreDefaultArgs, true);
   const own = launchOptions({ args: ["--webrtc-ip-handling-policy=default"] });
+  const observable = launchOptions({ args: OBSERVABLE.slice(0, 1) });
+  assert.deepEqual(observable.ignoreDefaultArgs, OBSERVABLE.slice(1));
   for (const { args } of [everything, own]) {
     assert.equal(
       WEBRTC_PROXY_ONLY.some((arg) => args.includes(arg)),

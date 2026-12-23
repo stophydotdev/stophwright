@@ -13,7 +13,7 @@ A page of ours looks for 21 signs that a program drives the browser.
 | | Signs found | Features that work |
 |---|---:|---:|
 | stophwright, Rust | **0 of 19** | its own API |
-| stophwright, Python | **2 of 21** | 9 of 9 |
+| stophwright, Python | **1 of 21** | 9 of 9 |
 | Patchright, Python | 5 of 21 | 5 of 9 |
 | Playwright, Python | 16 of 21 | 9 of 9 |
 
@@ -27,7 +27,7 @@ A page of ours looks for 21 signs that a program drives the browser.
 
 With the Python and Node.js packages:
 
-- Two tabs both say they have focus, and going back loads the page again. These are the two signs of the 21.
+- Two tabs both say they have focus. This is the one sign of the 21. Chromium stops drawing a tab that says otherwise, so clicks and screenshots there would hang. Give each page its own context, and no page can find the other.
 - A page that replaces its own functions sees `evaluate` call them, as if one of its own scripts did, but at a line the page may not have.
 - Closing a tab of a context with its own language or time zone can show the browser's own to another open tab of the same site.
 - A page that is already open can watch `expose_function` add its name. Call it before you open the page.

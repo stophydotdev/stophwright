@@ -13,7 +13,10 @@ const VIDEO_SIZE = { width: 800, height: 450 };
 /** How the names of the channels start that are a Chromium. */
 const CHANNELS = ["chrome", "chromium"];
 
-/** The caller's `args` come last, as Chromium lets the last of two switches win. */
+/**
+ * The caller's `args` come last, as Chromium lets the last of two switches win. Playwright leaves
+ * out an ignored switch even where the caller gives it, so those are not ignored.
+ */
 export function launchOptions<Given extends LaunchOptions>(given: Given): Given & Ready {
   const { channel, ...rest } = given;
   if (channel && !CHANNELS.some((name) => channel.startsWith(name))) {
@@ -27,7 +30,10 @@ export function launchOptions<Given extends LaunchOptions>(given: Given): Given 
     ...(rest as Given),
     ...browser(given),
     args: [...switches({ headless }), ...(chosen ? [] : WEBRTC_PROXY_ONLY), ...own],
-    ignoreDefaultArgs: ignored === true || [...OBSERVABLE, ...(ignored || [])],
+    ignoreDefaultArgs: ignored === true || [
+      ...OBSERVABLE.filter((name) => !own.includes(name)),
+      ...(ignored || []),
+    ],
     chromiumSandbox: given.chromiumSandbox ?? true,
   };
 }

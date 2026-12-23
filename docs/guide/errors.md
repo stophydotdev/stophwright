@@ -31,6 +31,28 @@ try {
 
 Turn the sandbox off only for pages you trust.
 
+### Timeouts
+
+A call waits up to 30 seconds. Change that for one call with `timeout`, as above, or for all calls of a page, in milliseconds:
+
+```python
+page.set_default_timeout(10_000)
+```
+
+```js
+page.setDefaultTimeout(10_000);
+```
+
+### Finding out what went wrong
+
+Set `DEBUG=pw:api` to print every call and what it waits for:
+
+```sh
+DEBUG=pw:api python script.py
+```
+
+Pass `headless=False`, or `headless: false`, to watch the browser.
+
 ## Rust
 
 Match on `kind()`:

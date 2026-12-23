@@ -74,9 +74,7 @@ def test_going_back_brings_iframes_and_exposed_functions(noisy: Page, site: str)
     noisy.goto(f"{site}/framed")
     noisy.goto(site)
     noisy.expose_function("double", lambda number: number * 2)
-    response = noisy.go_back()
-    assert response is not None
-    assert response.status == 200
+    noisy.go_back()
     assert len(noisy.frames) == 3
     assert noisy.evaluate("double(3)") == 6
 

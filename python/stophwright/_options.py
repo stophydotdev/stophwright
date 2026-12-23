@@ -27,7 +27,8 @@ CHANNELS = ("chrome", "chromium")
 def launch_options(options: Mapping[str, object]) -> Options:
     """Make Playwright's launch options start a browser that looks like a person's.
 
-    The caller's ``args`` come last, as Chromium lets the last of two switches win.
+    The caller's ``args`` come last, as Chromium lets the last of two switches win. Playwright
+    leaves out an ignored switch even where the caller gives it, so those are not ignored.
     """
     channel = cast("str | None", options.get("channel"))
     if channel is not None and not channel.startswith(CHANNELS):
@@ -46,7 +47,10 @@ def launch_options(options: Mapping[str, object]) -> Options:
             *given,
         ],
         "ignore_default_args": ignored is True
-        or [*_switches.OBSERVABLE, *cast("list[str]", ignored or [])],
+        or [
+            *(switch for switch in _switches.OBSERVABLE if switch not in given),
+            *cast("list[str]", ignored or []),
+        ],
         "chromium_sandbox": True if sandbox is None else sandbox,
     }
 

@@ -4,7 +4,7 @@
 
 A fast browser library for scraping and AI agents, for Python, Node.js and Rust. It drives normal Chromium or Google Chrome without the signs that give a script away.
 
-- **Harder to detect.** Our test page finds 2 of 21 signs of a script, and none with Rust. It finds 16 with Playwright and 5 with Patchright.
+- **Harder to detect.** Our test page finds 1 of 21 signs of a script, and none with Rust. It finds 16 with Playwright and 5 with Patchright.
 - **Cheaper to run.** 1.7 times the pages per second of Patchright, for half the browser CPU and 30% less browser memory.
 - **Playwright's API** in Python and Node.js. Change the import and keep your code.
 - **A pool for Rust,** with no Node.js, Python or async runtime. The library itself takes 11 MiB.
@@ -93,9 +93,9 @@ Our test page looks for 21 signs. These are the ones that tell the libraries apa
 | The page is as large as the screen | **hidden** | seen | seen |
 | No scrollbars | **hidden** | seen | seen |
 | Embedded sites share storage | **hidden** | seen | seen |
-| Going back loads the page again | seen | hidden | seen |
+| Going back loads the page again | **hidden** | hidden | seen |
 | Two tabs both have focus | seen | seen | seen |
-| **Signs found in all** | **2 of 21** | 5 of 21 | 16 of 21 |
+| **Signs found in all** | **1 of 21** | 5 of 21 | 16 of 21 |
 
 These are our own checks, headless, with each library's default settings. With a visible window, as its guide advises, Patchright shows 2. We have not measured protected websites yet. The table shows the Python package, and Node.js uses the same files. With Rust, the page finds 0 of the 19 signs that apply to it.
 

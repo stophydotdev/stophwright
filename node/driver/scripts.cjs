@@ -23,6 +23,10 @@ const bindingSource = (find) => [
   ],
   ["this._global[this._globalBindingName](", "this._send("],
   [
+    "addBinding(bindingName, noGlobal) {",
+    "addBinding(bindingName, noGlobal) { if (this._bindings.has(bindingName)) return;",
+  ],
+  [
     "(...args) => this.callBinding(bindingName, ...args)",
     "Object.defineProperty(this.callBinding.bind(this, bindingName), 'name', { value: bindingName })",
   ],
@@ -89,6 +93,9 @@ function hideInArguments(text) {
   return JSON.stringify(command);
 }
 
+/** Whether a command has a script that reaches that object. */
+const usesBindings = (text) => text.includes(KEY);
+
 /** Whether a command puts the object behind `expose_function` in a page. */
 const startsBindings = (text) => text.includes(`addEventListener('${KEY}'`);
 
@@ -132,4 +139,4 @@ const patchScripts = (name, text) => PATCHES[name]?.(text) ?? text;
 /** The parts of Playwright's `evaluate` that are replaced, for the test that they still exist. */
 const REWRITTEN = EVALUATE_SOURCE.map(([from]) => from);
 
-module.exports = { REWRITTEN, connectBindings, patchScripts, startsBindings };
+module.exports = { REWRITTEN, connectBindings, patchScripts, startsBindings, usesBindings };
