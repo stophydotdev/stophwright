@@ -3,13 +3,44 @@
 //! which checks its target before it connects: a page then cannot reach this machine's
 //! network through the browser.
 
+use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use super::lookup::{Worker, resolve};
 pub(crate) use super::refusals::Refusals;
+
+const DNS_TTL: Duration = Duration::from_secs(30);
+const MAX_DNS_ENTRIES: usize = 1024;
+
+type DnsCache = HashMap<(String, u16), (Instant, Vec<SocketAddr>)>;
+
+static TARGET_DNS: LazyLock<Mutex<DnsCache>> = LazyLock::new(Mutex::default);
+
+fn cached_dns(host: &str, port: u16) -> Option<Vec<SocketAddr>> {
+    let map = TARGET_DNS.lock().unwrap_or_else(PoisonError::into_inner);
+    let (at, addresses) = map.get(&(host.to_owned(), port))?;
+    (at.elapsed() <= DNS_TTL).then(|| addresses.clone())
+}
+
+fn remember_dns(host: &str, port: u16, addresses: &[SocketAddr]) {
+    if addresses.is_empty() || host.parse::<IpAddr>().is_ok() {
+        return;
+    }
+    let mut map = TARGET_DNS.lock().unwrap_or_else(PoisonError::into_inner);
+    if map.len() >= MAX_DNS_ENTRIES {
+        map.retain(|_, (at, _)| at.elapsed() <= DNS_TTL);
+        if map.len() >= MAX_DNS_ENTRIES {
+            map.clear();
+        }
+    }
+    map.insert(
+        (host.to_owned(), port),
+        (Instant::now(), addresses.to_vec()),
+    );
+}
 
 /// Asked about each connection a page opens, with its host, lowercase and without brackets
 /// or a trailing dot, and its port: `false` refuses it.
@@ -57,8 +88,14 @@ impl Guard {
         if proxied && !self.public_only {
             return Ok(None);
         }
-        let found = resolve(&host, port, until, worker);
-        let addresses = found.map_err(|error| refused(&error.to_string()))?;
+        let addresses = if let Some(found) = cached_dns(&host, port) {
+            found
+        } else {
+            let found =
+                resolve(&host, port, until, worker).map_err(|error| refused(&error.to_string()))?;
+            remember_dns(&host, port, &found);
+            found
+        };
         if self.public_only && !addresses.iter().all(|address| self.public(*address)) {
             return Err(self.record(&host, refused("the filter allows only public addresses")));
         }

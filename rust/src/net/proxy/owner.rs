@@ -37,23 +37,76 @@ const IPPROTO_TCP: u8 = 6;
 const FAMILIES: [u8; 2] = [2, 10];
 
 /// The owner of the TCP socket from `from` to `to`, or `None` when the kernel has no such socket.
+/// Reuses one `AF_NETLINK` `SOCK_DIAG` socket per thread to avoid `socket`/`close` per connection.
 #[cfg(target_os = "linux")]
 fn looked_up(from: SocketAddrV4, to: SocketAddrV4) -> io::Result<Option<u32>> {
+    use std::cell::RefCell;
+    use std::os::fd::OwnedFd;
+
     use rustix::net::{AddressFamily, SocketFlags, SocketType, netlink, socket_with};
-    let diag = SocketType::DGRAM;
-    let flags = SocketFlags::CLOEXEC;
-    let socket = socket_with(
-        AddressFamily::NETLINK,
-        diag,
-        flags,
-        Some(netlink::SOCK_DIAG),
-    )?;
+
+    thread_local! {
+        static DIAG: RefCell<Option<OwnedFd>> = const { RefCell::new(None) };
+    }
+
+    let open = || {
+        socket_with(
+            AddressFamily::NETLINK,
+            SocketType::DGRAM,
+            SocketFlags::CLOEXEC,
+            Some(netlink::SOCK_DIAG),
+        )
+    };
+    DIAG.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(open()?);
+        }
+        let socket = slot.as_ref().ok_or_else(|| io::Error::other("no socket"))?;
+        let answer = query_families(socket, from, to);
+        if answer.is_err() {
+            *slot = None;
+        }
+        answer
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn query_families(
+    socket: &std::os::fd::OwnedFd,
+    from: SocketAddrV4,
+    to: SocketAddrV4,
+) -> io::Result<Option<u32>> {
     for family in FAMILIES {
-        if let Some((local, peer, owner)) = ask(&socket, family, from, to)? {
+        if let Some((local, peer, owner)) = ask(socket, family, from, to)? {
             return Ok((local == from.port() && peer == to.port()).then_some(owner));
         }
     }
     Ok(None)
+}
+
+#[cfg(target_os = "linux")]
+fn build_request(family: u8, from: SocketAddrV4, to: SocketAddrV4) -> [u8; 72] {
+    let mut req = [0_u8; 72];
+    req[0..4].copy_from_slice(&72_u32.to_ne_bytes());
+    req[4..6].copy_from_slice(&SOCK_DIAG_BY_FAMILY.to_ne_bytes());
+    req[6..8].copy_from_slice(&NLM_F_REQUEST.to_ne_bytes());
+    req[16] = family;
+    req[17] = IPPROTO_TCP;
+    req[20..24].copy_from_slice(&u32::MAX.to_ne_bytes());
+    req[24..26].copy_from_slice(&from.port().to_be_bytes());
+    req[26..28].copy_from_slice(&to.port().to_be_bytes());
+    if family == 2 {
+        req[28..32].copy_from_slice(&from.ip().octets());
+        req[44..48].copy_from_slice(&to.ip().octets());
+    } else {
+        req[38..40].copy_from_slice(&[0xff, 0xff]);
+        req[40..44].copy_from_slice(&from.ip().octets());
+        req[54..56].copy_from_slice(&[0xff, 0xff]);
+        req[56..60].copy_from_slice(&to.ip().octets());
+    }
+    req[64..72].copy_from_slice(&[0xff; 8]);
+    req
 }
 
 /// Returns the found socket's own port, its peer's port and its owner.
@@ -65,25 +118,7 @@ fn ask(
     to: SocketAddrV4,
 ) -> io::Result<Option<(u16, u16, u32)>> {
     use rustix::net::{RecvFlags, SendFlags, recv, send};
-    let address = |end: SocketAddrV4| match family {
-        2 => [end.ip().octets(), [0; 4], [0; 4], [0; 4]].concat(),
-        _ => [[0; 4], [0; 4], [0, 0, 0xff, 0xff], end.ip().octets()].concat(),
-    };
-    let request = [
-        &72_u32.to_ne_bytes()[..],
-        &SOCK_DIAG_BY_FAMILY.to_ne_bytes(),
-        &NLM_F_REQUEST.to_ne_bytes(),
-        &[0; 8],
-        &[family, IPPROTO_TCP, 0, 0],
-        &u32::MAX.to_ne_bytes(),
-        &from.port().to_be_bytes(),
-        &to.port().to_be_bytes(),
-        &address(from),
-        &address(to),
-        &[0; 4],
-        &[0xff; 8],
-    ]
-    .concat();
+    let request = build_request(family, from, to);
     send(socket, &request, SendFlags::empty())?;
     let mut reply = [0; 512];
     let (_, length) = recv(socket, &mut reply, RecvFlags::empty())?;

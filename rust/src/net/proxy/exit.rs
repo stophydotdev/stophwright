@@ -1,15 +1,21 @@
 //! Matching the browser to its proxy's exit: time zone and language.
 
+use std::collections::HashMap;
 use std::fs::{self, DirBuilder};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use super::Upstream;
 use crate::error::{Error, ErrorKind, Result};
+
+const MAX_MEMORY_EXITS: usize = 512;
+
+static MEMORY_EXITS: LazyLock<Mutex<HashMap<u64, (Instant, Exit)>>> = LazyLock::new(Mutex::default);
 
 /// `GeoJS` answers with the IANA time zone and ISO country of the address that asks. It is
 /// free, needs no key, sets no rate limit and serves only HTTPS, so the proxy can neither
@@ -63,11 +69,16 @@ impl Lookup {
             .map(|login| (&login.user, &login.password));
         (&self.endpoint, proxy.scheme, &proxy.host, proxy.port, login).hash(&mut hasher);
         let key = hasher.finish();
+        if let Some(exit) = cached_in_memory(key) {
+            return Ok(exit);
+        }
         let kept = (self.cache.as_ref()).map(|dir| dir.join(format!("{key:016x}.json")));
         if let Some(exit) = kept.as_deref().and_then(recent) {
+            remember_in_memory(key, &exit);
             return Ok(exit);
         }
         let exit = self.look_up(proxy, limit)?;
+        remember_in_memory(key, &exit);
         if let Some(path) = kept
             && let (Some(dir), Ok(text)) = (path.parent(), serde_json::to_string(&exit))
         {
@@ -132,6 +143,23 @@ fn fetch_failed(proxy: &Upstream, error: &ureq::Error) -> Error {
         return Error::new(ErrorKind::Timeout, message);
     }
     Error::new(ErrorKind::Proxy, message)
+}
+
+fn cached_in_memory(key: u64) -> Option<Exit> {
+    let map = MEMORY_EXITS.lock().unwrap_or_else(PoisonError::into_inner);
+    let (at, exit) = map.get(&key)?;
+    (at.elapsed() <= REUSE_FOR).then(|| exit.clone())
+}
+
+fn remember_in_memory(key: u64, exit: &Exit) {
+    let mut map = MEMORY_EXITS.lock().unwrap_or_else(PoisonError::into_inner);
+    if map.len() >= MAX_MEMORY_EXITS {
+        map.retain(|_, (at, _)| at.elapsed() <= REUSE_FOR);
+        if map.len() >= MAX_MEMORY_EXITS {
+            map.clear();
+        }
+    }
+    map.insert(key, (Instant::now(), exit.clone()));
 }
 
 fn recent(path: &Path) -> Option<Exit> {

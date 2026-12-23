@@ -5,7 +5,8 @@
 mod tests;
 
 use std::sync::atomic::Ordering;
-use std::sync::{Mutex, PoisonError};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -219,12 +220,37 @@ fn give_up(
     Ok(())
 }
 
-/// Holds the read's slot, lease and `relay`, on a thread of its own, until the browser says the
+const CLOSER_WORKERS: usize = 4;
+
+type CloseJob = Box<dyn FnOnce() + Send>;
+
+fn run_closer(rx: &Arc<Mutex<mpsc::Receiver<CloseJob>>>) {
+    loop {
+        let next = rx.lock().unwrap_or_else(PoisonError::into_inner).recv();
+        let Ok(job) = next else {
+            return;
+        };
+        job();
+    }
+}
+
+static CLOSERS: LazyLock<Sender<CloseJob>> = LazyLock::new(|| {
+    let (tx, rx) = mpsc::channel::<CloseJob>();
+    let rx = Arc::new(Mutex::new(rx));
+    for _ in 0..CLOSER_WORKERS {
+        let rx = Arc::clone(&rx);
+        let builder = thread::Builder::new().name("stophwright-close".to_owned());
+        builder.spawn(move || run_closer(&rx)).ok();
+    }
+    tx
+});
+
+/// Holds the read's slot, lease and `relay` on a shared closer worker until the browser says the
 /// read's context is gone: the caller has its page already, and the next read gets a place only
 /// when one is really free.
 ///
-/// Lets go at once when nothing is closing or no thread starts: the connection then closes, and the
-/// context goes with it.
+/// Lets go at once when nothing is closing: the connection then closes, and the context goes with
+/// it.
 fn finish_later(
     held: (r2d2::PooledConnection<Manager>, Lease),
     connection: Connection,
@@ -236,11 +262,10 @@ fn finish_later(
     let Some(moved) = connection.into_moved() else {
         return;
     };
-    let finish = move || {
+    let finish = Box::new(move || {
         moved.here().closed(DISPOSE_TIMEOUT);
         drop(relay);
         drop(held);
-    };
-    let thread = thread::Builder::new().name("stophwright-close".to_owned());
-    thread.spawn(finish).map(drop).ok();
+    });
+    CLOSERS.send(finish).ok();
 }

@@ -118,10 +118,8 @@ impl Admission {
         }
         let started = loop {
             in_time(&reads)?;
-            drop(reads);
-            let free = available();
-            reads = self.lock();
-            in_time(&reads)?;
+            let (next, free) = self.sample_memory(reads, lasting, until)?;
+            reads = next;
             match self.admit(&mut reads, lasting, free) {
                 Some(started) => break started,
                 None => reads = self.wait(reads, until),
@@ -131,6 +129,24 @@ impl Admission {
             admission: self,
             started,
         })
+    }
+
+    fn sample_memory<'guard>(
+        &'guard self,
+        reads: MutexGuard<'guard, Reads>,
+        lasting: bool,
+        until: Instant,
+    ) -> Result<(MutexGuard<'guard, Reads>, Option<u64>)> {
+        if (reads.reading == 0 && !lasting) || reads.reading >= self.slots {
+            return Ok((reads, None));
+        }
+        drop(reads);
+        let measured = available();
+        let fresh = self.lock();
+        if Instant::now() >= until {
+            return Err(late(fresh.reading >= self.slots));
+        }
+        Ok((fresh, measured))
     }
 
     /// Waits for a read to start or finish, or to look at free memory again.

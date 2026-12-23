@@ -1,7 +1,9 @@
 //! Blocking in the browser: it pauses each request that may be blocked
 //! until [`Blocker::answer`] lets it go or fails it.
 
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::{Mutex, PoisonError};
 
 use adblock::Engine;
 use adblock::request::Request;
@@ -9,6 +11,11 @@ use serde_json::{Value, json};
 
 use super::{Blocked, wants};
 use crate::cdp::text;
+
+const MAX_CACHED_ANSWERS: usize = 1024;
+const MAX_CACHED_KEY_BYTES: usize = 2048;
+
+type AnswerKey = (String, String, &'static str);
 
 /// `DevTools`' name for each type of request, adblock's, and what blocks the whole type.
 /// `Document` is a frame's page.
@@ -28,6 +35,8 @@ pub(crate) struct Blocker {
     types: Vec<Blocked>,
     /// `None` when whole types are all it blocks.
     engine: Option<Engine>,
+    /// Recent adblock decisions keyed by `(url, source, kind)`.
+    answers: Mutex<HashMap<AnswerKey, bool>>,
 }
 
 impl fmt::Debug for Blocker {
@@ -43,7 +52,11 @@ impl Blocker {
     pub(super) fn new(kinds: &[Blocked], engine: Option<Engine>) -> Option<Self> {
         let whole = TYPES.iter().map(|(.., whole)| *whole);
         let types: Vec<Blocked> = whole.filter(|kind| wants(kinds, *kind)).collect();
-        (engine.is_some() || !types.is_empty()).then_some(Self { types, engine })
+        (engine.is_some() || !types.is_empty()).then_some(Self {
+            types,
+            engine,
+            answers: Mutex::default(),
+        })
     }
 
     /// The call that has a tab or frame pause its requests.
@@ -81,9 +94,42 @@ impl Blocker {
         }
         let url = text(params, "/request/url").unwrap_or_default();
         let source = text(params, "/request/headers/Referer").unwrap_or_default();
-        self.engine.as_ref().is_some_and(|engine| {
-            let request = Request::new(url, source, adblock, "GET");
-            request.is_ok_and(|request| engine.check_network_request(&request).should_block())
-        })
+        self.engine
+            .as_ref()
+            .is_some_and(|engine| self.check_engine(engine, (url, source, adblock)))
+    }
+
+    fn check_engine(
+        &self,
+        engine: &Engine,
+        (url, source, kind): (&str, &str, &'static str),
+    ) -> bool {
+        let key = (url.len() + source.len() <= MAX_CACHED_KEY_BYTES)
+            .then(|| (url.to_owned(), source.to_owned(), kind));
+        if let Some(cached) = key.as_ref().and_then(|k| self.cached_answer(k)) {
+            return cached;
+        }
+        let blocked = Request::new(url, source, kind, "GET")
+            .is_ok_and(|request| engine.check_network_request(&request).should_block());
+        if let Some(k) = key {
+            self.remember_answer(k, blocked);
+        }
+        blocked
+    }
+
+    fn cached_answer(&self, key: &AnswerKey) -> Option<bool> {
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key)
+            .copied()
+    }
+
+    fn remember_answer(&self, key: AnswerKey, blocked: bool) {
+        let mut map = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        if map.len() >= MAX_CACHED_ANSWERS {
+            map.clear();
+        }
+        map.insert(key, blocked);
     }
 }
