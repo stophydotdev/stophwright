@@ -11,7 +11,7 @@ use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use super::{Lease, Manager};
 use crate::Launch;
 use crate::poll;
-use crate::process::stat;
+use crate::testing::processes;
 
 fn manager() -> Manager {
     Manager {
@@ -46,12 +46,9 @@ fn a_retiring_browser_lends_no_new_slot_and_stops_once_its_last_lease_returns() 
 
 /// The pids whose process group is `group` and that have not exited, zombies left out.
 fn live_members(group: i32) -> Vec<i32> {
-    let entries = std::fs::read_dir("/proc").unwrap().flatten();
-    let pids = entries.filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok());
-    let member = |pid: &i32| stat(*pid, 2).and_then(|g| g.parse().ok()) == Some(group);
-    pids.filter(member)
-        .filter(|pid| stat(*pid, 0).as_deref() != Some("Z"))
-        .collect()
+    let listed = processes().into_iter();
+    let members = listed.filter(|one| one.group == group);
+    members.map(|one| one.pid).collect()
 }
 
 #[test]
@@ -59,7 +56,7 @@ fn a_browser_whose_leader_was_killed_leaves_no_process_once_it_retires() {
     let manager = manager();
     let mut pooled = manager.connect().unwrap();
     let group = pooled.browser.group;
-    let own = std::fs::read_to_string(format!("/proc/{group}/cgroup")).unwrap();
+    let own = std::fs::read_to_string(format!("/proc/{group}/cgroup")).unwrap_or_default();
     let cgroup = own
         .trim()
         .strip_prefix("0::")

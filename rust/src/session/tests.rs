@@ -122,6 +122,7 @@ fn a_wake_that_failed_leaves_the_session_parked_and_the_retry_loads_the_page() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_session_does_not_wake_without_room_in_memory() {
     let page = format!("http://127.0.0.1:{}/app", testing::serve(pages));

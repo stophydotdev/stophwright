@@ -29,6 +29,7 @@ fn a_finished_read_gives_its_memory_reservation_back_at_once() {
     assert_eq!(room.warming(), 0);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn work_whose_memory_outlasts_it_waits_for_room_even_alone() {
     let full = Admission::with_slots(3, 0, u64::MAX);

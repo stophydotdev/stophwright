@@ -103,10 +103,10 @@ pub(crate) fn unanswered() -> (OwnedFd, Vec<TcpStream>, SocketAddr) {
     use rustix::net::{bind, listen, socket};
     let socket = socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
     bind(&socket, &SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
-    listen(&socket, 0).unwrap();
+    listen(&socket, 1).unwrap();
     let address = rustix::net::getsockname(&socket).unwrap();
     let address = SocketAddr::try_from(address).unwrap();
-    let filled = (0..4)
+    let filled = (0..6)
         .filter_map(|_| TcpStream::connect_timeout(&address, Duration::from_millis(200)).ok())
         .collect();
     (socket, filled, address)

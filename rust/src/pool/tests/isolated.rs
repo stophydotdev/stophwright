@@ -1,7 +1,6 @@
 //! Pages lent one caller at a time, each in a context of its own, and pages too large to
 //! carry.
 
-use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
@@ -13,8 +12,8 @@ use crate::error::{ErrorKind, Result};
 use crate::poll;
 use crate::pool::PageOptions;
 use crate::pool::{Pool, Read, Settings};
-use crate::testing;
 use crate::testing::proxies::{Origin, PASSWORD, Proxy, USER};
+use crate::testing::{self, resident};
 
 const SECONDS: Duration = Duration::from_secs(20);
 
@@ -94,21 +93,6 @@ fn two_calls_never_see_each_others_cookies_or_storage_and_their_context_goes() {
             .iter()
             .any(|target| target == "shop.test:80")
     );
-}
-
-fn resident() -> u64 {
-    let status = fs::read_to_string("/proc/self/status").unwrap();
-    let line = status
-        .lines()
-        .find(|line| line.starts_with("VmRSS:"))
-        .unwrap();
-    let kb = line
-        .split_whitespace()
-        .nth(1)
-        .unwrap()
-        .parse::<u64>()
-        .unwrap();
-    kb << 10
 }
 
 /// The most this process held resident while `reading`.

@@ -4,8 +4,11 @@ pub(crate) mod proxies;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::process::Command;
 use std::sync::Arc;
 use std::thread;
+
+use rustix::process::{Pid, Signal, kill_process};
 
 use crate::browser::Launch;
 use crate::process::Options;
@@ -22,6 +25,53 @@ pub(crate) fn browser_options() -> Options {
             ..Launch::default()
         },
         ..Options::default()
+    }
+}
+
+/// A row of `ps`, which macOS has as well as Linux.
+pub(crate) struct Process {
+    pub pid: i32,
+    pub parent: i32,
+    pub group: i32,
+    pub command: String,
+}
+
+/// Every process that runs, zombies left out.
+pub(crate) fn processes() -> Vec<Process> {
+    let columns = "pid=,ppid=,pgid=,stat=,command=";
+    let listed = Command::new("ps").args(["-axww", "-o", columns]).output();
+    let rows = String::from_utf8_lossy(&listed.unwrap().stdout).into_owned();
+    rows.lines().filter_map(process).collect()
+}
+
+fn process(row: &str) -> Option<Process> {
+    let mut fields = row.split_whitespace();
+    let mut number = || fields.next()?.parse().ok();
+    let (pid, parent, group) = (number()?, number()?, number()?);
+    let runs = !fields.next()?.starts_with('Z');
+    runs.then(|| Process {
+        pid,
+        parent,
+        group,
+        command: fields.collect::<Vec<_>>().join(" "),
+    })
+}
+
+/// How many bytes this process holds resident.
+pub(crate) fn resident() -> u64 {
+    crate::process::kilobytes("/proc/self/status", "VmRSS:").unwrap_or_else(|| {
+        let me = std::process::id().to_string();
+        let shown = Command::new("ps").args(["-o", "rss=", "-p", &me]).output();
+        let shown = String::from_utf8(shown.unwrap().stdout).unwrap();
+        shown.trim().parse::<u64>().unwrap() << 10
+    })
+}
+
+/// Kills the renderers of the browser that leads the process group `group`.
+pub(crate) fn kill_renderers(group: i32) {
+    let renders = |one: &Process| one.group == group && one.command.contains("--type=renderer");
+    for renderer in processes().into_iter().filter(renders) {
+        kill_process(Pid::from_raw(renderer.pid).unwrap(), Signal::KILL).ok();
     }
 }
 

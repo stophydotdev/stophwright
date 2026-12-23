@@ -6,6 +6,7 @@ use super::endpoint::endpoint_from;
 use super::{Options, arguments, start};
 use crate::browser::identity::WEBRTC_PROXY_ONLY;
 use crate::net::proxy::Upstream;
+use crate::testing::processes;
 use crate::testing::proxies::{Origin, PASSWORD, Proxy, USER};
 use crate::{Browser, Launch};
 
@@ -89,21 +90,16 @@ fn a_noisy_browser_neither_blocks_nor_fills_a_file() {
         written.exists().then_some(())
     });
     let pid = browser.started().pid;
-    let stderr = fs::metadata(format!("/proc/{pid}/fd/2")).unwrap();
+    #[cfg(target_os = "linux")]
+    let stderr = fs::metadata(format!("/proc/{pid}/fd/2"));
     let switches = fs::read_to_string(dir.join("profile/switches")).unwrap();
     let switches: Vec<&str> = switches.lines().collect();
     drop(browser);
-    let state = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    let running = state
-        .rsplit_once(')')
-        .is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'));
+    let running = processes().iter().any(|one| one.pid == pid);
     assert!(!running, "the scripted browser was left running");
     assert!(wrote.is_some(), "the browser blocked writing to stderr");
-    assert!(
-        stderr.len() < 1_000_000,
-        "stderr grew to {} bytes",
-        stderr.len()
-    );
+    #[cfg(target_os = "linux")]
+    assert!(stderr.unwrap().len() < 1_000_000, "stderr filled a file");
     assert!(switches.contains(&"--lang=de"));
     assert!(
         WEBRTC_PROXY_ONLY

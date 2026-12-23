@@ -1,4 +1,3 @@
-use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -6,9 +5,9 @@ use rustix::process::{Pid, Signal, getpid, kill_process};
 
 use super::{Pool, Read, Settings};
 use crate::Launch;
-use crate::poll;
 use crate::testing;
 
+#[cfg(target_os = "linux")]
 mod capped;
 mod crashing;
 mod dropped;
@@ -36,12 +35,10 @@ fn pages(path: &str, _: u16) -> String {
 const MARK: &str = "--stophwright-pool-test-kills-this";
 
 fn marked_browsers_of_this_process(mark: &str) -> Vec<i32> {
-    let me = getpid().as_raw_nonzero().get().to_string();
-    let pids = fs::read_dir("/proc").unwrap().flatten();
-    let pids = pids.filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok());
-    pids.filter(|pid| crate::process::stat(*pid, 1).as_deref() == Some(me.as_str()))
-        .filter(|pid| crate::process::runs_with(*pid, mark))
-        .collect()
+    let me = getpid().as_raw_nonzero().get();
+    let marked = |one: &testing::Process| one.parent == me && one.command.contains(mark);
+    let found = testing::processes().into_iter().filter(marked);
+    found.map(|one| one.pid).collect()
 }
 
 #[test]
@@ -87,7 +84,7 @@ fn a_browser_retires_after_its_reads_and_one_killed_mid_read_is_replaced() {
 }
 
 #[test]
-fn one_browser_runs_many_reads_at_once_and_retires_once_it_grows_too_big() {
+fn one_browser_runs_many_reads_at_once() {
     let site = format!("http://127.0.0.1:{}", testing::serve(pages));
     let read = |path: &str| Read {
         url: format!("{site}{path}"),
@@ -113,7 +110,17 @@ fn one_browser_runs_many_reads_at_once_and_retires_once_it_grows_too_big() {
         }
     });
     assert_eq!((shared.status().started, shared.status().open), (1, 1));
+}
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_browser_that_grew_too_big_retires() {
+    let site = format!("http://127.0.0.1:{}", testing::serve(pages));
+    let read = Read {
+        url: format!("{site}/"),
+        deadline: Duration::from_secs(20),
+        ..Read::default()
+    };
     let small = Pool::new(Settings {
         warm: false,
         retire_above: Some(1),
@@ -121,10 +128,10 @@ fn one_browser_runs_many_reads_at_once_and_retires_once_it_grows_too_big() {
         ..Settings::default()
     });
     for _ in 0..2 {
-        small.read(&read("/")).unwrap();
+        small.read(&read).unwrap();
     }
     let every = Duration::from_millis(10);
-    let stopped = poll::until(Duration::from_secs(5), every, || {
+    let stopped = crate::poll::until(Duration::from_secs(5), every, || {
         (small.status().open == 0).then_some(())
     });
     assert_eq!((small.status().started, stopped), (2, Some(())));
@@ -151,20 +158,12 @@ fn a_crashed_renderer_fails_its_read_at_once_and_keeps_the_browser() {
         ..Read::default()
     };
     pool.read(&read("/")).unwrap();
-    let browser = marked_browsers_of_this_process(CRASH)[0].to_string();
+    let browser = marked_browsers_of_this_process(CRASH)[0];
     let started = Instant::now();
     let failed = thread::scope(|scope| {
         let slow = scope.spawn(|| pool.read(&read("/hangs")));
         thread::sleep(Duration::from_millis(1500));
-        let pids = fs::read_dir("/proc").unwrap().flatten();
-        let pids = pids.filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok());
-        let in_group = |pid: &i32| crate::process::stat(*pid, 2) == Some(browser.clone());
-        let renderers = pids
-            .filter(in_group)
-            .filter(|pid| crate::process::runs_with(*pid, "--type=renderer"));
-        for pid in renderers.filter_map(Pid::from_raw) {
-            kill_process(pid, Signal::KILL).ok();
-        }
+        testing::kill_renderers(browser);
         slow.join().unwrap()
     });
     let failure = failed.err().unwrap();
