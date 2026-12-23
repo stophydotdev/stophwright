@@ -28,10 +28,10 @@ use crate::pool::Read;
 /// once rather than failing the read.
 const CHECKOUT_PROBE: Duration = Duration::from_millis(500);
 
-/// How long after its launch a browser that served no read yet may take to answer instead: on
-/// a busy machine it still starts up once DevTools listens, and replacing it would only add
-/// the load of another start.
-const STARTING: Duration = Duration::from_secs(5);
+/// How long a browser that has a reason to be slow may take to answer instead: one that served no
+/// read yet, counted from its launch, as it still starts up once DevTools listens, or one that
+/// other reads are on. Replacing it would only add the load of another start.
+const BUSY: Duration = Duration::from_secs(5);
 
 /// A connection to the browser at `ws_url`, for messages of at most `most` bytes, or `None` when it
 /// does not answer within `probe`. Fails with `timeout` when `until` came first, so a browser is
@@ -77,13 +77,7 @@ fn usable(
     let (connection, made) = if let Some((connection, made)) = spare(running, options, until) {
         (connection, Some(made))
     } else {
-        let probe = if running.served.load(Ordering::SeqCst) == 0 {
-            STARTING
-                .saturating_sub(running.launched.elapsed())
-                .max(CHECKOUT_PROBE)
-        } else {
-            CHECKOUT_PROBE
-        };
+        let probe = patience(running);
         match answers_in_time(&running.ws_url, caps.message, (probe, until))? {
             Some(connection) => (connection, None),
             None => return Ok(None),
@@ -96,6 +90,17 @@ fn usable(
         (caps, running.stock.clone()),
     );
     Ok(Some((lease, browser, made)))
+}
+
+fn patience(running: &Running) -> Duration {
+    if running.served.load(Ordering::SeqCst) == 0 {
+        BUSY.saturating_sub(running.launched.elapsed())
+            .max(CHECKOUT_PROBE)
+    } else if running.shared() {
+        BUSY
+    } else {
+        CHECKOUT_PROBE
+    }
 }
 
 fn late() -> Error {

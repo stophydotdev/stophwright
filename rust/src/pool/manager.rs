@@ -127,6 +127,11 @@ impl Running {
         bytes
     }
 
+    /// Whether more than one read is on this browser.
+    pub(super) fn shared(&self) -> bool {
+        *self.leases.lock().unwrap_or_else(PoisonError::into_inner) > 1
+    }
+
     fn takes(&self, contexts: u32) -> bool {
         !self.retiring.load(Ordering::SeqCst) && self.slots.load(Ordering::SeqCst) < contexts
     }
