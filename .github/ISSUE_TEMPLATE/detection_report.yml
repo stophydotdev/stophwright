@@ -1,0 +1,25 @@
+name: Detection report
+description: A public test page tells stophwright from a person's browser.
+labels: [detection]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: The address of a public test page.
+    validations:
+      required: true
+  - type: textarea
+    id: sign
+    attributes:
+      label: What it finds
+      description: The sign it names, and what the same browser shows when you open it by hand.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: The package and its version, the operating system, the browser and the launch options.
+    validations:
+      required: true

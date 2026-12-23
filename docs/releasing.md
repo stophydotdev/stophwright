@@ -1,6 +1,6 @@
 # Releasing
 
-For maintainers. Raise the version of a package and merge it to `main`. The `release` workflow tests everything on every platform, then publishes each package whose version its registry does not have. A version that is out already is left alone.
+For maintainers. Raise the version of a package in a pull request and merge it. The `release` workflow finds each package whose version its registry does not have, tests it on every platform it supports, then publishes it. One package that fails does not hold up the others. A version that is out already is left alone.
 
 | Package | Version | Environment |
 |---|---|---|
