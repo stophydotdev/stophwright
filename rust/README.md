@@ -123,7 +123,7 @@ let read = Read {
 };
 ```
 
-`http://` and `socks5://` work. `country` sets the language and time zone. Without it, one request to GeoJS through the proxy finds the country, and `no_geo` skips that.
+`http://` and `socks5://` work. `country` sets the language and time zone. Without it, one request to `GeoJS` through the proxy finds the country, and `no_geo` skips that.
 
 ### Opening many pages at once
 
@@ -234,6 +234,7 @@ Neither is on by default.
 - [Errors](https://github.com/stophydotdev/stophwright/blob/main/docs/guide/errors.md): what can fail, and what to do
 - [Running on a server](https://github.com/stophydotdev/stophwright/blob/main/docs/guide/servers.md): Linux, the sandbox, Docker
 - [API reference](https://docs.rs/stophwright)
+- [Examples](https://github.com/stophydotdev/stophwright/tree/main/rust/examples): small programs that read a page, log in and read many pages at once
 - [Deploying](https://github.com/stophydotdev/stophwright/blob/main/rust/DEPLOY.md): servers, Docker and Fly.io
 - [Benchmarks](https://github.com/stophydotdev/stophwright/blob/main/docs/benchmarks.md): every number, how we measured it, where we lose and what a page can still notice
 - [llms-full.txt](https://raw.githubusercontent.com/stophydotdev/stophwright/main/llms-full.txt): all of it in one file, for AI tools

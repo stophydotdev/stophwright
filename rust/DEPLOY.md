@@ -7,10 +7,32 @@ The library needs a Chromium it can start, or the address of one that runs elsew
 - Run as a user other than root. Chromium's sandbox refuses root.
 - Allow unprivileged user namespaces, which the sandbox is built on. When they are off, the launch fails and names the kernel setting.
 - Run `stophwright install` as the user the service runs as, or set `STOPHWRIGHT_CHROME`.
-- Install the shared libraries and fonts Chromium needs. The [scale example's Dockerfile](https://github.com/stophydotdev/stophwright/blob/main/rust/examples/scale/Dockerfile) lists them for Debian.
+- Install the shared libraries and fonts Chromium needs. The [Dockerfile below](#docker) lists them for Debian.
 - Run the service under something that ends its whole process tree, such as a container or systemd.
 
 ## Docker
+
+A complete image, for a program named `app`:
+
+```dockerfile
+FROM rust:1.100.1-bookworm AS build
+WORKDIR /src
+COPY . .
+RUN cargo build --release && cp target/release/app /usr/local/bin/ \
+    && cargo install stophwright --features cli --locked && stophwright install
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates fonts-liberation libasound2 libatk-bridge2.0-0 libatk1.0-0 \
+        libatspi2.0-0 libcairo2 libcups2 libdbus-1-3 libdrm2 libexpat1 libgbm1 libglib2.0-0 \
+        libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 \
+        libxfixes3 libxkbcommon0 libxrandr2 \
+    && rm -rf /var/lib/apt/lists/* && useradd --create-home app
+COPY --from=build /usr/local/bin/app /usr/local/bin/app
+COPY --from=build --chown=app /root/.cache/stophwright /home/app/.cache/stophwright
+USER app
+ENTRYPOINT ["app"]
+```
 
 Docker's default seccomp profile blocks user namespaces, so the sandbox cannot start. Pass a profile that allows them, or turn the filter off for this container, and give Chromium more shared memory:
 
@@ -18,7 +40,7 @@ Docker's default seccomp profile blocks user namespaces, so the sandbox cannot s
 docker run --security-opt seccomp=unconfined --shm-size 512m <image>
 ```
 
-Do not pass `--no-sandbox` for pages you do not trust. The scale example's Dockerfile is a complete image to copy.
+Do not pass `--no-sandbox` for pages you do not trust.
 
 ## More than one machine
 
