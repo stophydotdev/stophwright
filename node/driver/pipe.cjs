@@ -8,6 +8,7 @@ const { Disguise, hideHeadless } = require("./disguise.cjs");
 const { Runtime } = require("./runtime.cjs");
 const { patchScripts } = require("./scripts.cjs");
 const { takeSize, Windows } = require("./window.cjs");
+const { IdleWorker } = require("./worker.cjs");
 
 const COMMANDS_FD = 3;
 const EVENTS_FD = 4;
@@ -53,6 +54,7 @@ class Pipe {
     this.runtime = new Runtime(this, capture);
     this.disguise = new Disguise(this, identity);
     this.windows = new Windows(this, size);
+    this.idleWorker = new IdleWorker(this);
     commands.write = (text) => {
       if (text !== "\0") this.receiveCommand(text);
       return true;
@@ -79,6 +81,7 @@ class Pipe {
     });
     events.on("error", (error) => this.toDriver.emit("error", error));
     events.on("close", () => {
+      this.idleWorker.close();
       pipes.delete(this);
       this.toDriver.emit("close");
     });
@@ -101,6 +104,7 @@ class Pipe {
     };
     const event = extractEvent(header);
     if (event) {
+      this.idleWorker.observe(event, parse);
       this.disguise.observe(event, parse);
       if (!this.runtime.handlesEvent(event, parse, frame)) this.forward(frame);
     } else {
@@ -166,7 +170,12 @@ function prepare({ args = [], file }, browsers) {
 /** Puts a `Pipe` in front of every browser that stophwright starts in this process. `playwright`
  * is the folder of Playwright's package. */
 function interceptLaunches(playwright) {
-  const { browsers } = require(join(playwright, "browsers.json"));
+  const manifest = join(playwright, "browsers.json");
+  const own = require(manifest).browsers.find((browser) => browser.name === "chromium");
+  const browsers = own
+    ? [{ name: own.name, revision: own.revision, browserVersion: own.browserVersion }]
+    : [];
+  delete require.cache[manifest];
   channel("child_process").subscribe(({ process: child }) => {
     const { spawn } = child;
     child.spawn = function spawnIntercepted(options) {
