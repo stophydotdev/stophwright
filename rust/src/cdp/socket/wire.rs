@@ -32,7 +32,7 @@ impl Link {
         }
         let limit = left.map_or(COMMAND_TIMEOUT, |left| left.min(COMMAND_TIMEOUT));
         let limit = grace.unwrap_or(limit).max(Duration::from_millis(1));
-        self.socket.get_ref().set_write_timeout(Some(limit)).ok();
+        self.arm_write(limit);
         self.next_id += 1;
         let id = self.next_id;
         let failed =
@@ -118,6 +118,16 @@ impl Link {
             let gone = event.params.get("sessionId").and_then(Value::as_str);
             self.sessions
                 .retain(|_, session| Some(session.as_str()) != gone);
+            self.worlds
+                .retain(|(session, _), _| Some(session.as_str()) != gone);
+        }
+        if event.method == "Page.frameNavigated"
+            && let (Some(session), Some(frame)) = (
+                event.session.as_deref(),
+                event.params.pointer("/frame/id").and_then(Value::as_str),
+            )
+        {
+            self.worlds.remove(&(session.to_owned(), frame.to_owned()));
         }
         Ok(Some(incoming))
     }
@@ -162,6 +172,18 @@ impl Link {
         set.map_err(|error| Error::maybe_ran(ErrorKind::Connection, error.to_string()))?;
         self.armed = Some(wait);
         Ok(())
+    }
+
+    fn arm_write(&mut self, wait: Duration) {
+        if self
+            .write_armed
+            .is_some_and(|armed| armed.abs_diff(wait) <= ARMED_WITHIN)
+        {
+            return;
+        }
+        if self.socket.get_ref().set_write_timeout(Some(wait)).is_ok() {
+            self.write_armed = Some(wait);
+        }
     }
 }
 

@@ -33,7 +33,7 @@ use crate::cdp::Connection;
 use crate::net::block::Blocker;
 use crate::net::proxy::guard::Guard;
 use crate::net::proxy::{Local, Upstream};
-pub(crate) use cgroup::{CGROUPS, Cgroup, own_cgroup};
+pub(crate) use cgroup::{CGROUPS, Cgroup, own_cgroup, processes_in};
 use endpoint::wait_for_endpoint;
 use guardian::Guardian;
 pub(crate) use owned::Started;
@@ -125,12 +125,22 @@ impl Browser {
     pub(crate) fn pid(&self) -> Pid {
         Pid::from_child(&self.child)
     }
+
+    pub(crate) fn cgroup_path(&self) -> Option<PathBuf> {
+        self.cgroup.as_ref().map(|cgroup| cgroup.path().to_owned())
+    }
 }
 
 impl Drop for Browser {
     fn drop(&mut self) {
-        owned::end_child(self.pid(), self.hung || self.owns_profile);
-        drop(self.cgroup.take());
+        let force = self.hung || self.owns_profile;
+        if force {
+            drop(self.cgroup.take());
+            owned::end_child(self.pid(), true);
+        } else {
+            owned::end_child(self.pid(), false);
+            drop(self.cgroup.take());
+        }
         remove_singleton(&self.profile, self.pid());
         if self.owns_profile {
             remove_profile(&self.profile);

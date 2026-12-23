@@ -116,12 +116,20 @@ class Runtime {
   }
 
   createWorld(text) {
-    const { params, sessionId } = JSON.parse(text);
+    const { id, params, sessionId } = JSON.parse(text);
     if (!this.isQuiet(sessionId)) return false;
     const session = this.sessions.get(sessionId);
     session.worldName = params.worldName;
+    const opened = session.openDocument(params.frameId);
+    this.pipe.replies.set(id, ({ result }) => {
+      const utility = result?.executionContextId;
+      if (utility) {
+        session.track(this.lookups.finish(sessionId, session, opened, utility));
+      } else {
+        session.track(this.lookups.find(sessionId, session, opened));
+      }
+    });
     this.pipe.write(text);
-    this.find(sessionId, params.frameId);
     return true;
   }
 

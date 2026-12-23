@@ -21,12 +21,7 @@ class Contexts {
   /** Reports both contexts of a document, unless the frame has shown another by then. */
   async find(sessionId, session, opened) {
     const { frameId } = opened;
-    const report = (id, isDefault, name) => {
-      if (id && session.shows(opened)) {
-        const auxData = { frameId, isDefault, type: isDefault ? "default" : "isolated" };
-        this.onFound(sessionId, { id, name, origin: opened.url ?? "", auxData });
-      }
-    };
+    const report = this.reporter(sessionId, session, opened);
     const isRoot = frameId === session.rootFrameId;
     const root = isRoot && this.ofRoot(sessionId).then((id) => report(id, true, ""));
     const world = await this.call(sessionId, "Page.createIsolatedWorld", {
@@ -38,6 +33,28 @@ class Contexts {
     report(utility, false, session.worldName);
     if (utility && !isRoot) report(await this.ofFrame(sessionId, utility), true, "");
     await root;
+  }
+
+  /** Reports both contexts when the isolated world id is already known. */
+  async finish(sessionId, session, opened, utility) {
+    const report = this.reporter(sessionId, session, opened);
+    const isRoot = opened.frameId === session.rootFrameId;
+    report(utility, false, session.worldName);
+    const id = isRoot ? await this.ofRoot(sessionId) : await this.ofFrame(sessionId, utility);
+    report(id, true, "");
+  }
+
+  reporter(sessionId, session, opened) {
+    return (id, isDefault, name) => {
+      if (id && session.shows(opened)) {
+        const auxData = {
+          frameId: opened.frameId,
+          isDefault,
+          type: isDefault ? "default" : "isolated",
+        };
+        this.onFound(sessionId, { id, name, origin: opened.url ?? "", auxData });
+      }
+    };
   }
 
   /** The session's own frame is where a script runs when no context is named. */

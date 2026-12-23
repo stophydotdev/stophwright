@@ -2,6 +2,7 @@
 //! whose tab the renderer ran fails with `limit`, naming the cap, and the reads beside it on the
 //! same browser go on.
 
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -55,14 +56,19 @@ impl Killed {
 
 impl Capped {
     /// Watches the renderers of the browser `group`, when there is a `cap`.
-    pub(crate) fn start(group: i32, cap: Option<u64>, killed: &Killed) -> Self {
+    pub(crate) fn start(
+        group: i32,
+        cgroup: Option<PathBuf>,
+        cap: Option<u64>,
+        killed: &Killed,
+    ) -> Self {
         let killed = killed.clone();
         Self(cap.and_then(|cap| {
             let (stop, stopped) = mpsc::channel();
             let note = move |(_, held)| killed.note(held, cap);
             let watching = thread::Builder::new()
                 .name("stophwright-renderers".to_owned())
-                .spawn(move || watch(group, cap, &stopped, note));
+                .spawn(move || watch((group, cgroup.as_deref()), cap, &stopped, note));
             watching.ok().map(|thread| (stop, thread))
         }))
     }
@@ -86,19 +92,28 @@ impl Drop for Capped {
 
 /// Kills each renderer of the browser `group` that holds more than `cap`, until `stopped`, and
 /// gives `killed` the pid of each and what it held.
-fn watch(group: i32, cap: u64, stopped: &Receiver<()>, killed: impl Fn((i32, u64))) {
+fn watch(
+    (group, cgroup): (i32, Option<&Path>),
+    cap: u64,
+    stopped: &Receiver<()>,
+    killed: impl Fn((i32, u64)),
+) {
     while stopped.recv_timeout(POLL) == Err(RecvTimeoutError::Timeout) {
         let kill =
             |pid| Pid::from_raw(pid).is_some_and(|id| kill_process(id, Signal::KILL).is_ok());
-        let over = renderers(group).filter(|(_, held)| *held > cap);
+        let over = renderers(group, cgroup).filter(|(_, held)| *held > cap);
         over.filter(|(pid, _)| kill(*pid)).for_each(&killed);
     }
 }
 
-/// Each renderer in the browser's process group, where Chromium starts every helper process,
-/// and the memory it holds: resident, plus what the kernel swapped out of it.
-fn renderers(group: i32) -> impl Iterator<Item = (i32, u64)> {
-    let renderers = process::members(group).filter(|pid| process::runs_with(*pid, RENDERER));
+/// Each renderer in the browser's cgroup or process group, where Chromium starts every helper
+/// process, and the memory it holds: resident, plus what the kernel swapped out of it.
+fn renderers(group: i32, cgroup: Option<&Path>) -> impl Iterator<Item = (i32, u64)> {
+    let pids: Vec<i32> =
+        cgroup.map_or_else(|| process::members(group).collect(), process::processes_in);
+    let renderers = pids
+        .into_iter()
+        .filter(|pid| process::runs_with(*pid, RENDERER));
     renderers.filter_map(|pid| {
         let held = |name| process::kilobytes(&format!("/proc/{pid}/status"), name);
         let swapped = held("VmSwap:").unwrap_or(0);

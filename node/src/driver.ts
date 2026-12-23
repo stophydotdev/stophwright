@@ -6,11 +6,6 @@ interface Pipe {
   interceptLaunches: (playwright: string) => void;
 }
 
-interface Listeners {
-  listensToPages: (request: string) => boolean;
-  readsPastMessages: (request: string) => boolean;
-}
-
 /** The private parts of Playwright's client objects that this module replaces. */
 interface Client {
   _connection: { onmessage: (message: object) => void };
@@ -24,7 +19,9 @@ interface Request {
 
 const require = createRequire(import.meta.url);
 const { captureMessages, interceptLaunches } = require("../driver/pipe.cjs") as Pipe;
-const { listensToPages, readsPastMessages } = require("../driver/listeners.cjs") as Listeners;
+
+const LISTEN_METHODS = new Set(["tracingStart", "startJSCoverage", "startCSSCoverage"]);
+const PAST_METHODS = new Set(["consoleMessages", "pageErrors"]);
 
 /** Playwright sends these events unasked, so its driver never learns that a script listens. */
 const ERROR_EVENTS = ["pageerror", "weberror"];
@@ -44,10 +41,13 @@ function watchRequests(connection: Client["_connection"]): void {
   let captured: Promise<unknown> | undefined;
   connection.onmessage = (message) => {
     const { method, params } = message as Request;
-    const request = JSON.stringify({ event: params?.event, method });
-    const pastErrors = readsPastMessages(request);
-    if (pastErrors || listensToPages(request)) {
-      captured = Promise.all([captured, captureMessages({ pastErrors })]);
+    const pastErrors = PAST_METHODS.has(method);
+    if (pastErrors || params?.event === "console" || LISTEN_METHODS.has(method)) {
+      const pending = Promise.all([captured, captureMessages({ pastErrors })]);
+      captured = pending;
+      pending.finally(() => {
+        if (captured === pending) captured = undefined;
+      });
     }
     if (captured) captured.then(() => send(message));
     else send(message);

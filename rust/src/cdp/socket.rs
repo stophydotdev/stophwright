@@ -54,12 +54,15 @@ pub(crate) struct Link {
     socket: WebSocket<Stream>,
     next_id: u64,
     events: VecDeque<Event>,
+    kept_bytes: usize,
     sessions: HashMap<String, String>,
+    worlds: HashMap<(String, String), i64>,
     /// When what runs now must be done.
     deadline: Option<Instant>,
     /// Each by the number its [`Handling`] knows it by.
     handlers: Vec<(u64, Box<dyn Inline>)>,
     armed: Option<Duration>,
+    write_armed: Option<Duration>,
     guarded: Option<String>,
     closing: Vec<u64>,
     poisoned: bool,
@@ -97,6 +100,28 @@ impl Connection {
 
     pub(crate) fn reply(&mut self, id: u64, method: &str, limit: Duration) -> Result<Value> {
         self.link.borrow_mut().reply_as(id, method, limit)
+    }
+
+    pub(crate) fn cached_world(&self, session: &str, frame: &str) -> Option<i64> {
+        self.link
+            .borrow()
+            .worlds
+            .get(&(session.to_owned(), frame.to_owned()))
+            .copied()
+    }
+
+    pub(crate) fn cache_world(&self, session: &str, frame: &str, id: i64) {
+        self.link
+            .borrow_mut()
+            .worlds
+            .insert((session.to_owned(), frame.to_owned()), id);
+    }
+
+    pub(crate) fn forget_world(&self, session: &str, frame: &str) {
+        self.link
+            .borrow_mut()
+            .worlds
+            .remove(&(session.to_owned(), frame.to_owned()));
     }
 
     pub(crate) fn wait_for(
@@ -141,6 +166,7 @@ impl Link {
     ) -> Result<Event> {
         let queued = self.events.iter().position(&wanted);
         if let Some(event) = queued.and_then(|index| self.events.remove(index)) {
+            self.kept_bytes = self.kept_bytes.saturating_sub(event.size);
             return Ok(event);
         }
         let deadline = Instant::now() + limit;
@@ -167,19 +193,19 @@ impl Link {
     }
 
     fn keep<T>(&mut self, event: Event) -> Option<T> {
-        keep_within(&mut self.events, event);
+        keep_within(&mut self.events, &mut self.kept_bytes, event);
         None
     }
 }
 
-fn keep_within(kept: &mut VecDeque<Event>, event: Event) {
+fn keep_within(kept: &mut VecDeque<Event>, bytes: &mut usize, event: Event) {
     if event.size > KEPT_BYTES {
         return;
     }
+    *bytes += event.size;
     kept.push_back(event);
-    let mut bytes: usize = kept.iter().map(|queued| queued.size).sum();
-    while kept.len() > KEPT_EVENTS || (bytes > KEPT_BYTES && kept.len() > 1) {
-        bytes -= kept.pop_front().map_or(0, |dropped| dropped.size);
+    while kept.len() > KEPT_EVENTS || (*bytes > KEPT_BYTES && kept.len() > 1) {
+        *bytes = bytes.saturating_sub(kept.pop_front().map_or(0, |dropped| dropped.size));
     }
 }
 

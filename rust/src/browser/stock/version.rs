@@ -62,6 +62,32 @@ fn remembered(chrome: &Path, kept: Option<PathBuf>) -> Option<Version> {
 
 fn build(chrome: &Path) -> Option<Build> {
     let file = fs::metadata(chrome).ok()?;
+    if file.size() < SMALLEST_BROWSER
+        && let Some(target) = wrapper_target(chrome)
+    {
+        return Some(target);
+    }
+    let changed = format!("{}{:09}", file.mtime(), file.mtime_nsec());
+    Some((file.ino(), file.size(), changed))
+}
+
+/// Resolves the real binary behind a shell wrapper (`exec /path/to/chromium ...`) so system
+/// wrappers share the disk version cache while still invalidating when the browser updates.
+fn wrapper_target(script: &Path) -> Option<Build> {
+    let text = fs::read_to_string(script).ok()?;
+    let target = text.lines().find_map(|line| {
+        let rest = line.trim_start().strip_prefix("exec ")?.trim_start();
+        let path = rest
+            .strip_prefix('"')
+            .and_then(|s| s.split('"').next())
+            .or_else(|| rest.strip_prefix('\'').and_then(|s| s.split('\'').next()))
+            .or_else(|| rest.split_whitespace().next())?;
+        path.starts_with('/').then_some(path)
+    })?;
+    let file = fs::metadata(target).ok()?;
+    if file.size() < SMALLEST_BROWSER {
+        return None;
+    }
     let changed = format!("{}{:09}", file.mtime(), file.mtime_nsec());
     Some((file.ino(), file.size(), changed))
 }

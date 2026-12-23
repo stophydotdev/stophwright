@@ -1,5 +1,7 @@
 //! The user agent and client hints of a headed Chromium of the same version.
 
+use std::sync::OnceLock;
+
 use serde_json::{Value, json};
 
 use super::version::Version;
@@ -61,15 +63,18 @@ impl Agent {
 }
 
 /// Chrome gives no version for Linux.
-fn platform_version() -> String {
-    if cfg!(not(target_os = "macos")) {
-        return String::new();
-    }
-    let asked = std::process::Command::new("/usr/bin/sw_vers")
-        .arg("-productVersion")
-        .output();
-    let said = asked.map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
-    said.map_or_default(|said| three_numbers(&said))
+fn platform_version() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION.get_or_init(|| {
+        if cfg!(not(target_os = "macos")) {
+            return String::new();
+        }
+        let asked = std::process::Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output();
+        let said = asked.map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
+        said.map_or_default(|said| three_numbers(&said))
+    })
 }
 
 /// Chromium always gives three numbers, where macOS calls itself 15.5.

@@ -32,9 +32,7 @@ pub(crate) fn isolated(
     tab: (&str, &str),
     expression: &str,
 ) -> Result<Value> {
-    let context = world(connection, tab, READ_WORLD)?;
-    let asked = json!({"expression": expression, "contextId": context, "returnByValue": true});
-    let reply = connection.call("Runtime.evaluate", asked, Some(tab.0))?;
+    let reply = evaluate_in_read_world(connection, tab, expression, false)?;
     if let Some(thrown) = thrown(&reply) {
         let message = format!("a read threw: {thrown}");
         return Err(Error::maybe_ran(ErrorKind::Protocol, message));
@@ -49,10 +47,40 @@ pub(crate) fn by_visitor(
     tab: (&str, &str),
     script: &str,
 ) -> Result<Value> {
-    let context = world(connection, tab, READ_WORLD)?;
-    let asked = json!({"expression": script, "contextId": context, "returnByValue": true,
-        "userGesture": true});
-    finished(&connection.call("Runtime.evaluate", asked, Some(tab.0))?)
+    finished(&evaluate_in_read_world(connection, tab, script, true)?)
+}
+
+fn evaluate_in_read_world(
+    connection: &mut Connection,
+    tab: (&str, &str),
+    expression: &str,
+    user_gesture: bool,
+) -> Result<Value> {
+    let cached = connection.cached_world(tab.0, tab.1);
+    let context = if let Some(id) = cached {
+        id
+    } else {
+        let id = world(connection, tab, READ_WORLD)?;
+        connection.cache_world(tab.0, tab.1, id);
+        id
+    };
+    let ask = |id| {
+        if user_gesture {
+            json!({"expression": expression, "contextId": id, "returnByValue": true, "userGesture": true})
+        } else {
+            json!({"expression": expression, "contextId": id, "returnByValue": true})
+        }
+    };
+    match connection.call("Runtime.evaluate", ask(context), Some(tab.0)) {
+        Ok(reply) => Ok(reply),
+        Err(failure) if cached.is_some() && never_ran(&failure) => {
+            connection.forget_world(tab.0, tab.1);
+            let id = world(connection, tab, READ_WORLD)?;
+            connection.cache_world(tab.0, tab.1, id);
+            connection.call("Runtime.evaluate", ask(id), Some(tab.0))
+        }
+        Err(failure) => Err(failure),
+    }
 }
 
 /// Pages cannot tell `Runtime.evaluate` on a session without the `Runtime` domain from no

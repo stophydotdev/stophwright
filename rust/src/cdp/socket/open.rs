@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -20,16 +20,43 @@ impl Link {
             socket,
             next_id: 0,
             events: VecDeque::new(),
+            kept_bytes: 0,
             sessions: HashMap::new(),
+            worlds: HashMap::new(),
             deadline: None,
             handlers: Vec::new(),
             armed: None,
+            write_armed: Some(COMMAND_TIMEOUT),
             guarded: None,
             closing: Vec::new(),
             poisoned: false,
             doing: None,
         }
     }
+}
+
+fn connect_host(host: &str, port: u16, until: Instant) -> Result<TcpStream> {
+    let failed = |error: &dyn std::fmt::Display| {
+        Error::new(ErrorKind::Connection, format!("{host}: {error}"))
+    };
+    let left = || {
+        let left = until.saturating_duration_since(Instant::now());
+        Some(left).filter(|left| !left.is_zero())
+    };
+    let mut refused = failed(&"no address");
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        let at = SocketAddr::new(ip, port);
+        let wait = left().ok_or_else(|| failed(&"no answer before the deadline"))?;
+        return TcpStream::connect_timeout(&at, wait).map_err(|error| failed(&error));
+    }
+    let mut found = (host, port)
+        .to_socket_addrs()
+        .map_err(|error| failed(&error))?;
+    let stream = found.find_map(|at| {
+        let stream = TcpStream::connect_timeout(&at, left()?);
+        stream.map_err(|error| refused = failed(&error)).ok()
+    });
+    stream.ok_or(refused)
 }
 
 impl Connection {
@@ -60,15 +87,7 @@ impl Connection {
             Some(left).filter(|left| !left.is_zero())
         };
         let late = || failed(host, &"no answer before the deadline");
-        let mut found = (host, port)
-            .to_socket_addrs()
-            .map_err(|error| failed(host, &error))?;
-        let mut refused = failed(host, &"no address");
-        let stream = found.find_map(|at| {
-            let stream = TcpStream::connect_timeout(&at, left()?);
-            stream.map_err(|error| refused = failed(host, &error)).ok()
-        });
-        let stream = stream.ok_or(refused)?;
+        let stream = connect_host(host, port, until)?;
         stream.set_nodelay(true).ok();
         let timeouts = |socket: &TcpStream, read, write| {
             socket.set_read_timeout(read)?;

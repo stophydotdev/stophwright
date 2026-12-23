@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 ERROR_EVENTS = ("pageerror", "weberror")
 """Playwright sends these events unasked, so its driver never learns that a script listens."""
 
-YOUNG_HEAP_MB = 1
+YOUNG_HEAP_MB = 2
 """Node.js lets this grow to 16 MB, which a process that only forwards messages never needs."""
 
 DRIVER_ENV = "get_driver_env"
