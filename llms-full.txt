@@ -1,0 +1,912 @@
+# stophwright
+
+> A browser library for scraping and AI agents, for Python, Node.js and Rust. It drives normal Chromium or Google Chrome and hides the signs that a script is in control. Python and Node.js have Playwright's API. Rust has an API of its own, built around a pool.
+
+All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/stophwright/main/llms-full.txt
+
+## Install
+
+- Python 3.11.4 or later: `pip install stophwright`, then `stophwright install`
+- Node.js 20.19, or 22.12 and later: `npm install stophwright`, then `npx stophwright install`
+- Rust, on Linux and macOS: `cargo add stophwright`, then `cargo install stophwright --features cli --locked` and `stophwright install`
+
+## Rules that prevent mistakes
+
+- Python and Node.js: write Playwright code and change only the import. `from stophwright.sync_api import sync_playwright`, `from stophwright.async_api import async_playwright`, `import { chromium } from "stophwright"`.
+- Only `chromium` launches. `firefox` and `webkit` refuse.
+- Do not set `user_agent` or `viewport`. Both make a page easier to detect. `page.viewport_size` is `None` unless you set one.
+- With a proxy, set `locale` and `timezone_id` (Python) or `locale` and `timezoneId` (Node.js) to match its country. In Rust, set `country`.
+- The sandbox is on, and Chromium's sandbox refuses root. Run as another user before you turn it off.
+- `connect()` and `connect_over_cdp()` in Python and Node.js hide nothing. Start the browser with `launch()`.
+- Call `expose_function` before you open the page.
+- `@playwright/test` does not use stophwright.
+- Rust calls block. From async code, use `tokio::task::spawn_blocking`.
+- Rust: make one `Pool` and share it. Do not make one for each read.
+- Rust: a pool refuses `Launch::proxy` and `Launch::profile`. Give each `Read` its proxy, and keep logins as `Parked` sessions.
+- Rust: a page that answers 404 or 500 is `Ok`. Check `page.status`, and `page.challenge` for a block.
+- Rust: inside `with_page`, pause with `page.wait(time)`, not `thread::sleep`.
+- Rust: `click` does not wait for the element. Call `wait_for` first.
+- Rust: use `Filter::public()` for addresses that someone else chose.
+- stophwright does not solve CAPTCHAs.
+
+## Guide
+
+- [Quick start](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/quick-start.md): installing, and opening a first page
+- [Reading pages](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/reading-pages.md): waiting for content, taking JSON, knowing when a site blocked you
+- [Clicking, typing and screenshots](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/using-pages.md): forms, keys and images of a page
+- [Staying logged in](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/logins.md): saved logins, profiles, `Parked` sessions
+- [Proxies](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/proxies.md): a proxy per context, with its language and time zone
+- [Opening many pages at once](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/many-pages.md): contexts, the Rust pool and its settings, tokio
+- [Blocking requests](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/blocking.md): images, ads, and addresses you do not trust
+- [Choosing the browser](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/browsers.md): Chromium, Google Chrome, your own, with or without a window
+- [Errors](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/errors.md): what can fail, and every `ErrorKind`
+- [Running on a server](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/servers.md): Linux, the sandbox, Docker
+- [From Playwright or Patchright](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/switching.md): what to change, and what behaves differently
+- [Deploying the Rust library](https://raw.githubusercontent.com/stophydotdev/stophwright/main/rust/DEPLOY.md): servers, Docker, several machines, Fly.io
+
+## Optional
+
+- [Benchmarks](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/benchmarks.md): every number, how it was measured and what a page can still notice
+
+<!-- docs/guide/quick-start.md -->
+
+# Quick start
+
+Install the library, download Chromium once, and open a page.
+
+## Install
+
+| | Library | Chromium | Libraries and fonts, on a fresh Linux server |
+|---|---|---|---|
+| Python | `pip install stophwright` | `stophwright install` | `stophwright install-deps` |
+| Node.js | `npm install stophwright` | `npx stophwright install` | `npx stophwright install-deps` |
+| Rust | `cargo add stophwright` | `cargo install stophwright --features cli --locked`, then `stophwright install` | `npx playwright install-deps chromium` |
+
+## Open a page
+
+Python:
+
+```python
+from stophwright.sync_api import sync_playwright
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    page = browser.new_page()
+    page.goto("https://quotes.toscrape.com")
+    print(page.title())
+    browser.close()
+```
+
+Node.js:
+
+```js
+import { chromium } from "stophwright";
+
+const browser = await chromium.launch();
+const page = await browser.newPage();
+await page.goto("https://quotes.toscrape.com");
+console.log(await page.title());
+await browser.close();
+```
+
+Rust:
+
+```rust,no_run
+use stophwright::{Pool, Read, Settings};
+
+fn main() -> Result<(), stophwright::Error> {
+    let pool = Pool::new(Settings::default());
+    let read = Read {
+        url: "https://quotes.toscrape.com".to_owned(),
+        ..Read::default()
+    };
+    let page = pool.read(&read)?.page;
+    println!("{} {}", page.status, page.html);
+    Ok(())
+}
+```
+
+## Two shapes of the same library
+
+- **Python and Node.js** have Playwright's API. Every method of `page`, `context` and `browser` is Playwright's, so its documentation for [Python](https://playwright.dev/python/docs/intro) and [Node.js](https://playwright.dev/docs/intro) covers what this guide does not.
+- **Rust** has an API of its own. A `Pool` starts browsers when they are needed, and `pool.read` opens one address and returns the page. [docs.rs](https://docs.rs/stophwright) lists every item.
+
+In the other pages of this guide, Python and Node.js examples use the `p`, `browser` and `page` from above, before the browser closes. Rust examples take the `pool`.
+
+Next: [Reading pages](https://github.com/stophydotdev/stophwright/blob/main/docs/guide/reading-pages.md).
+
+<!-- docs/guide/reading-pages.md -->
+
+# Reading pages
+
+Wait until the content is there, then read it.
+
+## Read a page built with JavaScript
+
+Python and Node.js wait for an element you name:
+
+```python
+page.goto("https://quotes.toscrape.com/js/")
+page.wait_for_selector(".quote")
+
+for quote in page.locator(".quote").all():
+    print(quote.locator(".author").inner_text(), quote.locator(".text").inner_text())
+```
+
+```js
+await page.goto("https://quotes.toscrape.com/js/");
+await page.waitForSelector(".quote");
+
+for (const quote of await page.locator(".quote").all()) {
+  console.log(await quote.locator(".author").innerText(), await quote.locator(".text").innerText());
+}
+```
+
+In Rust, `pool.read` waits for the page's own requests and scripts, so you name nothing. To take several values, run a script. It returns JSON:
+
+```rust,no_run
+use std::time::Duration;
+use stophwright::{Error, PageOptions, Pool};
+
+fn print_quotes(pool: &Pool) -> Result<(), Error> {
+    let quotes = pool.with_page(Duration::from_secs(60), &PageOptions::default(), |page| {
+        page.goto("https://quotes.toscrape.com/js/")?;
+        page.evaluate("[...document.querySelectorAll('.text')].map((quote) => quote.innerText)")
+    })?;
+    println!("{}", quotes[0]);
+    Ok(())
+}
+```
+
+## Read the data behind a page
+
+Many pages load JSON. Taking it directly is faster than reading it off the page:
+
+```python
+with page.expect_response(lambda r: "/api/quotes" in r.url) as answer:
+    page.goto("https://quotes.toscrape.com/scroll")
+
+print(answer.value.json()["quotes"][0]["text"])
+```
+
+```js
+const answer = page.waitForResponse((response) => response.url().includes("/api/quotes"));
+await page.goto("https://quotes.toscrape.com/scroll");
+
+const { quotes } = await (await answer).json();
+console.log(quotes[0].text);
+```
+
+The Rust crate does not give you a page's responses.
+
+## Know when a site blocked you
+
+A blocked page often answers with a normal status. In Rust, every read says whether it met a bot challenge:
+
+```rust,no_run
+use stophwright::{Error, Pool, Read};
+
+fn html(pool: &Pool, read: &Read) -> Result<Option<String>, Error> {
+    let page = pool.read(read)?.page;
+    match page.challenge {
+        Some(challenge) if !challenge.cleared => {
+            println!("blocked by {}", challenge.vendor);
+            Ok(None)
+        }
+        _ => Ok(Some(page.html)),
+    }
+}
+```
+
+A read gives a challenge up to 8 seconds to clear by itself, then reports it. `Context::challenge_wait` changes that for a page you open with `with_page`.
+
+In Python and Node.js, wait for an element that only the real page has, and treat a timeout as a block.
+
+stophwright does not solve CAPTCHAs.
+
+## Trade completeness for speed, in Rust
+
+`until: Until::Parsed` takes the page as soon as its document is parsed. It is faster and can miss what a script adds later.
+
+<!-- docs/guide/using-pages.md -->
+
+# Clicking, typing and screenshots
+
+## Fill in a form
+
+```python
+page.goto("https://quotes.toscrape.com/login")
+page.fill("#username", "demo")
+page.fill("#password", "demo")
+page.click("input[type=submit]")
+page.get_by_text("Logout").wait_for()
+```
+
+```js
+await page.goto("https://quotes.toscrape.com/login");
+await page.fill("#username", "demo");
+await page.fill("#password", "demo");
+await page.click("input[type=submit]");
+await page.getByText("Logout").waitFor();
+```
+
+In Rust, `with_page` lends you a page for as long as your closure runs:
+
+```rust,no_run
+use std::time::Duration;
+use stophwright::{Error, PageOptions, Pool};
+
+fn log_in(pool: &Pool) -> Result<String, Error> {
+    pool.with_page(Duration::from_secs(60), &PageOptions::default(), |page| {
+        page.goto("https://quotes.toscrape.com/login")?;
+        page.click("#username")?;
+        page.type_text("demo")?;
+        page.click("#password")?;
+        page.type_text("demo")?;
+        page.press("Enter")?;
+        page.wait_for("a[href='/logout']", Duration::from_secs(10))?;
+        page.text()
+    })
+}
+```
+
+Two things differ in Rust:
+
+- `click` acts on the element where it stands. Call `wait_for` first if the page is still building it. Playwright waits until the element stops moving.
+- To pause, call `page.wait(time)`, not `thread::sleep`. What the page starts waits until you call this library.
+
+## Take a screenshot
+
+Of the whole page, not only the part in the window:
+
+```python
+page.screenshot(path="page.png", full_page=True)
+```
+
+```js
+await page.screenshot({ path: "page.png", fullPage: true });
+```
+
+```rust,no_run
+use std::time::Duration;
+use stophwright::{Error, PageOptions, Pool};
+
+fn screenshot(pool: &Pool) -> Result<Vec<u8>, Error> {
+    pool.with_page(Duration::from_secs(60), &PageOptions::default(), |page| {
+        page.goto("https://quotes.toscrape.com")?;
+        page.screenshot_full()
+    })
+}
+```
+
+The Rust bytes are a PNG. `page.screenshot()` takes only the window.
+
+A pool blocks images, fonts and media by default. For a screenshot that shows them, make the pool with `block_heavy: false`.
+
+<!-- docs/guide/logins.md -->
+
+# Staying logged in
+
+Everything on this page writes a login to disk or to bytes. Keep it as private as a password.
+
+## Save the login and start from it
+
+`login.json` holds the cookies and localStorage of a context:
+
+```python
+page.context.storage_state(path="login.json")
+
+context = browser.new_context(storage_state="login.json")
+page = context.new_page()
+page.goto("https://quotes.toscrape.com")
+```
+
+```js
+await page.context().storageState({ path: "login.json" });
+
+const context = await browser.newContext({ storageState: "login.json" });
+const account = await context.newPage();
+await account.goto("https://quotes.toscrape.com");
+```
+
+## Keep a whole profile
+
+A folder keeps the logins, history and cache of one browser between runs. One browser uses it at a time:
+
+```python
+profile = p.chromium.launch_persistent_context("profile")
+tab = profile.pages[0]
+tab.goto("https://quotes.toscrape.com")
+profile.close()
+```
+
+```js
+const profile = await chromium.launchPersistentContext("profile");
+const [tab] = profile.pages();
+await tab.goto("https://quotes.toscrape.com");
+await profile.close();
+```
+
+In Rust, set `Launch::profile` for a [browser you keep yourself](https://github.com/stophydotdev/stophwright/blob/main/docs/guide/browsers.md#keep-one-browser-in-rust). A pool refuses a profile.
+
+## Put a session to sleep, in Rust
+
+A `Parked` session is bytes: cookies, localStorage, settings and the page's address. No browser runs while it sleeps, and it wakes on any machine:
+
+```rust,no_run
+use std::time::Duration;
+use stophwright::{Context, Error, Filter, Parked, Pool};
+
+fn sleep_and_wake(pool: &Pool, key: &[u8; 32]) -> Result<(), Error> {
+    let (filter, limit) = (Filter::default(), Duration::from_secs(60));
+    let session = Parked::new(Context::default());
+    let (_, session) = pool.resume(&session, Some("https://quotes.toscrape.com"), limit, &filter)?;
+    let stored = session.to_sealed_bytes(key)?;
+
+    let session = Parked::from_sealed_bytes(&stored, key)?;
+    let (page, _) = pool.resume(&session, None, limit, &filter)?;
+    println!("{}", page.url);
+    Ok(())
+}
+```
+
+`to_sealed_bytes` encrypts the bytes with your key. `to_bytes` does not.
+
+`resume` returns the session as it is after the read. Store that one, as the site may have changed its cookies.
+
+<!-- docs/guide/proxies.md -->
+
+# Proxies
+
+Give each context or read its own proxy, and match the language and time zone to the proxy's country. A German address with an American clock stands out.
+
+```python
+context = browser.new_context(
+    proxy={"server": "http://proxy.example:8080", "username": "user", "password": "pass"},
+    locale="de-DE",
+    timezone_id="Europe/Berlin",
+)
+```
+
+```js
+const german = await browser.newContext({
+  proxy: { server: "http://proxy.example:8080", username: "user", password: "pass" },
+  locale: "de-DE",
+  timezoneId: "Europe/Berlin",
+});
+```
+
+In Rust, `country` sets both:
+
+```rust,no_run
+use std::time::Duration;
+use stophwright::Read;
+
+let read = Read {
+    url: "https://example.com".to_owned(),
+    proxy: Some("http://user:pass@proxy.example:8080".to_owned()),
+    country: Some("DE".to_owned()),
+    deadline: Duration::from_secs(30),
+    ..Read::default()
+};
+```
+
+`http://` and `socks5://` work. Without `country`, the crate asks GeoJS, an outside service, through the proxy where it is. `no_geo: true` skips that.
+
+## WebRTC
+
+A page can use WebRTC to find your own address behind a proxy. stophwright never lets it go around the proxy, so the page finds none. To test a WebRTC app in Python, pass `args=["--webrtc-ip-handling-policy=default"]` to `launch()`; in Node.js, `args: ["--webrtc-ip-handling-policy=default"]`.
+
+## Good habits
+
+- Keep one identity per login: the same proxy country, language and profile.
+- Do not set a user agent. It would disagree with the rest of the browser.
+
+<!-- docs/guide/many-pages.md -->
+
+# Opening many pages at once
+
+## Python and Node.js
+
+Give each page a context, so none shares cookies with another:
+
+```python
+import asyncio
+from stophwright.async_api import async_playwright
+
+async def title(browser, url):
+    context = await browser.new_context()
+    page = await context.new_page()
+    await page.goto(url)
+    text = await page.title()
+    await context.close()
+    return text
+
+async def main():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch()
+        urls = [f"https://quotes.toscrape.com/page/{n}/" for n in range(1, 5)]
+        print(await asyncio.gather(*(title(browser, url) for url in urls)))
+        await browser.close()
+
+asyncio.run(main())
+```
+
+```js
+async function title(url) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(url);
+  const text = await page.title();
+  await context.close();
+  return text;
+}
+
+const urls = [1, 2, 3, 4].map((n) => `https://quotes.toscrape.com/page/${n}/`);
+console.log(await Promise.all(urls.map(title)));
+```
+
+Nothing here limits how many run at once. A page uses the CPU while it loads, so past a few per core each one only gets slower. Close every context you open.
+
+## Rust
+
+Call `read` from as many threads as you like. The pool runs as many as the machine can take, and the others wait:
+
+```rust,no_run
+use std::thread;
+use stophwright::{Pool, Read};
+
+fn read_all(pool: &Pool) {
+    thread::scope(|scope| {
+        for number in 1..=4 {
+            scope.spawn(move || {
+                let read = Read {
+                    url: format!("https://quotes.toscrape.com/page/{number}/"),
+                    ..Read::default()
+                };
+                match pool.read(&read) {
+                    Ok(read) => println!("{number}: {} bytes", read.page.html.len()),
+                    Err(error) => println!("{number}: {error}"),
+                }
+            });
+        }
+    });
+}
+```
+
+The defaults of `Settings` suit most machines. These are the ones to know:
+
+| Setting | What it does |
+|---|---|
+| `per_core` | The most reads at once for each core. 3 by default |
+| `reserve` | The memory left free for the rest of the machine. Reads wait while less is free |
+| `launch.memory` | The most memory one page's process may hold, 1 GiB by default. Linux only |
+| `block_heavy` | Whether pages skip images, fonts and media. On by default |
+| `warm` | Whether a browser starts with the pool, so the first read does not wait for one |
+
+`pool.capacity()` is how many reads run at once, and `pool.status()` is what the pool does now.
+
+## Rust, from async code
+
+Every call blocks its thread, so hand it to the threads your runtime keeps for that. With tokio:
+
+```rust,no_run
+use std::sync::Arc;
+use stophwright::{Pool, Read, Settings};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let pool = Arc::new(Pool::new(Settings::default()));
+    let read = Read {
+        url: "https://quotes.toscrape.com".to_owned(),
+        ..Read::default()
+    };
+    let page = tokio::task::spawn_blocking(move || pool.read(&read)).await??.page;
+    println!("{}", page.status);
+    Ok(())
+}
+```
+
+Dropping the task does not stop the read. Its `deadline` does.
+
+<!-- docs/guide/blocking.md -->
+
+# Blocking requests
+
+## Skip what you do not read
+
+Block images before you open the page:
+
+```python
+page.route("**/*.{png,jpg,jpeg,gif,webp}", lambda route: route.abort())
+```
+
+```js
+await page.route("**/*.{png,jpg,jpeg,gif,webp}", (route) => route.abort());
+```
+
+A Rust pool blocks images, fonts and media by default. `block_heavy: false` loads them.
+
+## Block ads and trackers, in Rust
+
+```rust,no_run
+use stophwright::{Blocked, Launch, Pool, Settings};
+
+let pool = Pool::new(Settings {
+    launch: Launch {
+        block: vec![Blocked::Ads, Blocked::Trackers],
+        ..Launch::default()
+    },
+    ..Settings::default()
+});
+```
+
+`Blocked::Ads` uses EasyList and `Blocked::Trackers` uses EasyPrivacy. They are downloaded once and kept. Blocking scripts or stylesheets is possible too, but a site can easily detect it.
+
+## Open addresses you do not trust, in Rust
+
+When someone else chooses the address, keep the page away from your own network:
+
+```rust,no_run
+use stophwright::{Filter, Read};
+
+fn from_a_stranger(url: String) -> Read {
+    Read {
+        url,
+        filter: Filter::public(),
+        ..Read::default()
+    }
+}
+```
+
+It refuses private and local addresses, after redirects and for every image and script too. A refused page fails with `ErrorKind::Refused`.
+
+`Filter::public().only(["example.com"])` allows only the sites you name and their subdomains. Name the sites a page's scripts come from as well.
+
+Python and Node.js have no such filter. Run the browser where it cannot reach your network.
+
+<!-- docs/guide/browsers.md -->
+
+# Choosing the browser
+
+Chromium starts unless you ask for another. It is Google's Chrome for Testing, unchanged.
+
+```python
+p.chromium.launch()                                   # Chromium
+p.chromium.launch(channel="chrome")                   # Google Chrome
+p.chromium.launch(executable_path="/path/to/chrome")  # your own
+p.chromium.launch(headless=False)                     # with a window
+```
+
+```js
+await chromium.launch();                                      // Chromium
+await chromium.launch({ channel: "chrome" });                 // Google Chrome
+await chromium.launch({ executablePath: "/path/to/chrome" }); // your own
+await chromium.launch({ headless: false });                   // with a window
+```
+
+`stophwright install chrome` installs Google Chrome if the machine has none. In Node.js, put `npx` before it.
+
+Rust starts the browser `Launch::chrome` names, else the one in the variable `STOPHWRIGHT_CHROME`, else the downloaded Chromium. For Google Chrome, give its path. It always runs headless.
+
+## Keep one browser, in Rust
+
+For a browser you hold yourself instead of a pool:
+
+```rust,no_run
+use stophwright::{Browser, Context, Launch};
+
+fn main() -> Result<(), stophwright::Error> {
+    let browser = Browser::launch(&Launch::default())?;
+    let context = browser.context(Context::default())?;
+    let mut page = context.new_page()?;
+    page.goto("https://quotes.toscrape.com")?;
+    println!("{}", page.text()?);
+    Ok(())
+}
+```
+
+It closes when it drops.
+
+## Join a browser that already runs
+
+- **Rust:** `browser.cdp_url()` lets another program join yours, and `Browser::connect` joins one that runs elsewhere.
+- **Python and Node.js:** `connect_over_cdp()` and `connectOverCDP()` are Playwright's own, and hide nothing.
+
+Whoever has the address of a browser controls it. Keep it private.
+
+<!-- docs/guide/errors.md -->
+
+# Errors
+
+## Python and Node.js
+
+Errors are Playwright's own:
+
+```python
+from stophwright.sync_api import TimeoutError
+
+try:
+    page.goto("https://quotes.toscrape.com", timeout=10_000)
+except TimeoutError:
+    print("the page took too long")
+```
+
+```js
+import { errors } from "stophwright";
+
+try {
+  await page.goto("https://quotes.toscrape.com", { timeout: 10_000 });
+} catch (error) {
+  if (!(error instanceof errors.TimeoutError)) throw error;
+  console.log("the page took too long");
+}
+```
+
+| `launch()` says | What to do |
+|---|---|
+| Chromium is not installed | Run `stophwright install`, in Node.js with `npx` before it |
+| The sandbox cannot start | You run as root, or your system blocks it. Use another user, or pass `chromium_sandbox=False` or `chromiumSandbox: false` |
+
+Turn the sandbox off only for pages you trust.
+
+## Rust
+
+Match on `kind()`:
+
+```rust,no_run
+use stophwright::{ErrorKind, Pool, Read};
+
+fn report(pool: &Pool, read: &Read) {
+    match pool.read(read) {
+        Ok(read) => println!("{}", read.page.status),
+        Err(error) => match error.kind() {
+            ErrorKind::Timeout => println!("the page took too long"),
+            ErrorKind::Proxy => println!("the proxy failed: {error}"),
+            ErrorKind::Busy => println!("this machine is full"),
+            _ => println!("{error}"),
+        },
+    }
+}
+```
+
+A page that answers 404 or 500 is not an error. Look at `page.status`.
+
+`may_have_run()` says whether a click or a key may have reached the page before the call failed. Look at the page before you repeat one that must not happen twice.
+
+`name()` is the kind as text for logs:
+
+| Name | What went wrong |
+|---|---|
+| `usage` | The request is wrong: a bad address, selector, setting or script. Retrying cannot help. |
+| `busy` | This machine is full. Retry on another, as an HTTP 503 tells a load balancer to. |
+| `timeout` | The deadline passed first. |
+| `navigation` | The page's address could not be loaded: no such host, a refused connection, a bad certificate. |
+| `refused` | The `Filter` does not let the page go to its address, or to one it was redirected to. |
+| `proxy` | The proxy refused, or its exit could not be looked up. |
+| `too_large` | The page holds more than `Caps` lets a read carry. |
+| `crashed` | The page's renderer crashed or its tab closed. The browser goes on. |
+| `limit` | A renderer grew past `Launch::memory` and was killed. |
+| `not_found` | No element matches the selector. |
+| `hidden` | The element has no size on the page, so nothing can click it. |
+| `connection` | The browser is gone, or cannot be reached. |
+| `protocol` | The browser gave an answer this crate cannot use. |
+| `launch` | No browser is installed, or it could not start. |
+| `install` | The browser could not be downloaded. |
+| `lists` | The filter lists that ad and tracker blocking uses could not be fetched. |
+| `wrong_key` | The key does not open the sealed bytes. |
+| `io` | A file could not be read or written. |
+
+<!-- docs/guide/servers.md -->
+
+# Running on a server
+
+## Any Linux server
+
+- **Not as root.** Chromium's sandbox refuses root. Run as another user.
+- **Install Chromium as the user that runs your program,** as it goes to that user's cache.
+- **Install the system libraries and fonts** once, as the [quick start](https://github.com/stophydotdev/stophwright/blob/main/docs/guide/quick-start.md#install) shows.
+- **Unprivileged user namespaces** must be allowed, as the sandbox is built on them. If they are off, the launch fails and says so.
+
+## Docker
+
+Docker's default seccomp profile blocks user namespaces, so the sandbox cannot start. Pass a profile that allows them, or turn the filter off for this container, and give Chromium more shared memory:
+
+```sh
+docker run --security-opt seccomp=unconfined --shm-size 512m <image>
+```
+
+## More, for Rust
+
+[Deploying](https://github.com/stophydotdev/stophwright/blob/main/rust/DEPLOY.md) has a complete Dockerfile, how to spread reads over several machines, and settings for Fly.io.
+
+<!-- docs/switching.md -->
+
+# From Playwright or Patchright
+
+## From Playwright
+
+Change the import, and install the browser once with `stophwright install`.
+
+| | Before | After |
+|---|---|---|
+| Python | `from playwright.sync_api import sync_playwright` | `from stophwright.sync_api import sync_playwright` |
+| Python, asyncio | `from playwright.async_api import async_playwright` | `from stophwright.async_api import async_playwright` |
+| Node.js | `import { chromium } from "playwright"` | `import { chromium } from "stophwright"` |
+
+What you may notice:
+
+| | Playwright | stophwright |
+|---|---|---|
+| Sandbox | off | on. As root, `launch()` fails and says so. `chromium_sandbox=False` turns it off |
+| Page size | always 1280 by 720, emulated | a real window with a page of that size, so `viewport_size` is `None` unless you set one |
+| Scrollbars | hidden | 15 pixels wide, in screenshots too |
+| Popups | open by themselves | need a click, as in Chrome |
+| Embedded sites | share storage across sites | have storage of their own, as in Chrome |
+| WebRTC | goes around a proxy and shows your own address | never does, so a page sees it gather no address. `args=["--webrtc-ip-handling-policy=default"]` turns this off |
+| `firefox`, `webkit` | start that browser | refuse, as stophwright only hides itself in a Chromium |
+
+`@playwright/test` imports Playwright itself, so its tests do not use stophwright.
+
+## From Patchright
+
+Change the import the same way, and take out what Patchright needed:
+
+| With Patchright | With stophwright |
+|---|---|
+| `channel="chrome"` | Works. Without it, Chromium starts |
+| `no_viewport=True` | Not needed, as the window is real. It still works |
+| `headless=False` to be hidden | Headless answers our checks as headed does. Keep headed if you want to watch |
+| `isolated_context=False` in `evaluate` | Remove it. `evaluate` runs in the page, as in Playwright |
+| No console events | `page.on("console")` works. Listening makes `console.table` slower, which a page can time |
+
+`connect_over_cdp()` is Playwright's own, and does not hide the driver as Patchright's does.
+
+Patchright reaches into closed shadow roots. stophwright does not: Playwright's locators do not either.
+
+## Good habits
+
+- Keep one identity per login: the same proxy country, language and profile.
+- Set `locale` and `timezone_id` to match your proxy.
+- Do not set `user_agent`: it would disagree with the rest of the browser.
+- Leave `viewport` alone. A size you set is emulated on a screen of that size, which a page can notice.
+
+<!-- rust/DEPLOY.md -->
+
+# Deploying the Rust library
+
+The library needs a Chromium it can start, or the address of one that runs elsewhere. A `Pool` sizes itself from the cores and memory it finds, a container's limits included.
+
+## Any Linux server
+
+- Run as a user other than root. Chromium's sandbox refuses root.
+- Allow unprivileged user namespaces, which the sandbox is built on. When they are off, the launch fails and names the kernel setting.
+- Run `stophwright install` as the user the service runs as, or set `STOPHWRIGHT_CHROME`.
+- Install the shared libraries and fonts Chromium needs. The [scale example's Dockerfile](https://github.com/stophydotdev/stophwright/blob/main/rust/examples/scale/Dockerfile) lists them for Debian.
+- Run the service under something that ends its whole process tree, such as a container or systemd.
+
+## Docker
+
+Docker's default seccomp profile blocks user namespaces, so the sandbox cannot start. Pass a profile that allows them, or turn the filter off for this container, and give Chromium more shared memory:
+
+```sh
+docker run --security-opt seccomp=unconfined --shm-size 512m <image>
+```
+
+Do not pass `--no-sandbox` for pages you do not trust. The scale example's Dockerfile is a complete image to copy.
+
+## More than one machine
+
+`Pool::capacity()` is how many reads a machine runs at once: its cores times `Settings::per_core`, 3 by default. More reads wait. `Pool::resume` waits a second at most: on a full machine it fails with `ErrorKind::Busy`. Answer that with HTTP 503, so the load balancer tries another machine.
+
+## Where Chromium cannot run
+
+Keep the browser on a machine that can run it. Put its `cdp_url()` behind a `wss://` address that checks who asks, and call `Browser::connect` from your code.
+
+## Fly.io
+
+Suspend idle machines instead of keeping one running: a suspended machine resumes with its browser already started. For one core, where capacity is 3:
+
+```toml
+[http_service]
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 2 # Pool::capacity() - 1
+    hard_limit = 3 # Pool::capacity()
+```
+
+Fly advises suspend only for machines with 2 GB of memory or less. After a resume the pool checks that its browser still answers, and replaces it if not.
+
+<!-- docs/benchmarks.md -->
+
+# Benchmarks
+
+Measured on 23 December 2026, before the first release. Every library drove the same browser, Chrome for Testing 159, headless, with its own default settings.
+
+- **All three languages:** 1.7 to 1.8 times the pages per second of Patchright in the same language with eight pages at once (Rust against its Python package), for about half the browser CPU and about a third less browser memory at its peak.
+- **Rust:** running a script or reading text takes 0.2 ms, against 1.2 to 2.4 ms with the others, and the library itself takes 11 MiB.
+- **Python and Node.js:** one page at a time loads about 15% faster than with Patchright. The browser does most of that work, so no library can make it many times faster. Launching takes a few milliseconds longer, [as below](#where-we-lose).
+
+## Signs a page can find
+
+A page of ours looks for 21 signs that a program drives the browser.
+
+| | Signs found | Features that work |
+|---|---:|---:|
+| stophwright, Rust | **0 of 19** | its own API |
+| stophwright, Python | **2 of 21** | 9 of 9 |
+| Patchright, Python | 5 of 21 | 5 of 9 |
+| Playwright, Python | 16 of 21 | 9 of 9 |
+
+- Two signs need features the Rust library lacks, init scripts and exposed functions, so they do not apply to it.
+- The Node.js package uses the same filter as the Python one and has its own tests, but did not run through this table.
+- **Set up as its guide advises,** with a visible window and `no_viewport`, Patchright shows 2: two tabs with focus, and an embedded site that shares storage. We used Chrome for Testing, not the Google Chrome it recommends.
+- Patchright runs `evaluate` apart from the page by default, so a page cannot see it. Ours runs in the page, as in Playwright, and looks like the page's own script.
+- The nine features are `go_back`, reading a page's globals, reading an init script's values, `expose_function`, console events, routes, locators, screenshots and downloads. Patchright leaves out the console on purpose.
+
+### What a page can still notice
+
+With the Python and Node.js packages:
+
+- Two tabs both say they have focus, and going back loads the page again. These are the two signs of the 21.
+- A page that replaces its own functions sees `evaluate` call them, as if one of its own scripts did, but at a line the page may not have.
+- Closing a tab of a context with its own language or time zone can show the browser's own to another open tab of the same site.
+- A page that is already open can watch `expose_function` add its name. Call it before you open the page.
+- `console.table` on a large object is slow once your script listens to the console or to page errors, or records a trace.
+
+## Speed and cost
+
+Medians, in milliseconds unless the row says otherwise. In each cell with two numbers: Python / Node.js.
+
+| | stophwright, Rust | stophwright | Patchright | Playwright |
+|---|---:|---:|---:|---:|
+| Pages per second, 8 at once | 12.4 | 11.5 / 11.4 | 6.8 / 6.6 | 7.4 / 7.6 |
+| Browser CPU per page | 200 | 219 / 216 | 435 / 431 | 383 / 375 |
+| Browser memory, peak, MiB | 492 | 517 / 512 | 741 / 726 | 646 / 649 |
+| Browser memory, idle, MiB | 273 | 292 / 293 | 287 / 297 | 260 / 257 |
+| Library memory, peak, MiB | 11 | 197 / 175 | 219 / 156 | 203 / 162 |
+| Library CPU per page | 3 | 28 / 18 | 25 / 19 | 21 / 17 |
+| Start the library | none to start | 346 / 353 | 409 / 341 | 410 / 338 |
+| Launch | 93 | 102 / 105 | 92 / 99 | 89 / 101 |
+| Launch and load the first page | 250 | 265 / 267 | 305 / 303 | 265 / 282 |
+| Load a large page | 434 | 458 / 453 | 492 / 472 | 479 / 462 |
+| Load a page with 5 frames | 220 | 246 / 249 | 287 / 274 | 287 / 275 |
+| Click | 17 | 34 / 34 | 34 / 34 | 34 / 34 |
+| Close the browser | 37 | 78 / 88 | 91 / 94 | 82 / 83 |
+
+Times that half, 95% and 99% of the calls stay under:
+
+| | stophwright, Rust | stophwright, Python | Patchright, Python | Playwright, Python |
+|---|---:|---:|---:|---:|
+| Load a page, one at a time | 147 / 171 / 182 | 172 / 196 / 214 | 206 / 244 / 256 | 190 / 228 / 253 |
+| Load a page, 8 at once | 642 / 732 / 775 | 688 / 861 / 938 | 1,186 / 1,395 / 1,469 | 1,094 / 1,558 / 1,708 |
+| Run a script | 0.22 / 0.86 / 1.29 | 1.7 / 2.5 / 4.5 | 2.0 / 3.2 / 5.9 | 1.7 / 3.0 / 4.9 |
+| Read an element's text | 0.21 / 0.70 / 1.06 | 2.3 / 3.7 / 8.2 | 2.4 / 4.4 / 7.3 | 2.3 / 4.2 / 7.1 |
+
+- Rust clicks an element where it stands. Playwright and Patchright first wait until it stops moving, which is most of their time.
+- Rust reads the text with a script, as it has no locators.
+
+### Where we lose
+
+- **Launch,** Python and Node.js: 4 to 13 ms slower than the others. The first launch of each browser build takes about 20 ms more, as stophwright asks the browser for its version once and keeps the answer.
+- **Library CPU,** Python: 3 to 7 ms more per page, for the filter that hides the driver. The browser saves about 160 to 215 ms.
+- **Browser memory when idle:** about 35 MiB more than Playwright.
+- **Library memory at its peak,** Node.js: 13 to 20 MiB more than the others.
+
+### How it was measured
+
+- **Machine:** a cloud server with 4 cores of an Intel Xeon at 2.1 GHz, 16 GB and no graphics card, with nothing else heavy running on it.
+- **Pages:** served from the same machine, so no network and no real website.
+- **Rounds:** six, with the libraries taking turns: 18 launches, 252 loads one at a time, 504 loads at 8 at once and 840 calls for each library.
+- **Memory** is PSS, which counts shared memory once.
+- **Versions:** Playwright 1.65.2, Patchright 1.64.4 on PyPI and 1.65.2 on npm. The sandbox was off for all.
+
+## What this does not show
+
+- **Protected websites.** We have not measured any with this version.
+- **An outside judge.** We wrote the signs ourselves, and we know our own weak points.
+- **A machine with a graphics card, macOS or Windows.**

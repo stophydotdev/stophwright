@@ -1,49 +1,29 @@
 # stophwright
 
-stophwright is a browser library for scraping and AI agents. It drives Chromium or Google Chrome from Python, Node.js and Rust, and hides the signs that a script is in control.
+[![PyPI](https://img.shields.io/pypi/v/stophwright)](https://pypi.org/project/stophwright/) [![npm](https://img.shields.io/npm/v/stophwright)](https://www.npmjs.com/package/stophwright) [![crates.io](https://img.shields.io/crates/v/stophwright)](https://crates.io/crates/stophwright) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/stophydotdev/stophwright/blob/main/LICENSE)
 
-- [Installation](#installation)
-- [Usage](#usage)
-- [Rust](#rust)
-- [Error handling](#error-handling)
-- [Benchmarks](#benchmarks)
-- [Platforms](#platforms)
+A fast browser library for scraping and AI agents, for Python, Node.js and Rust. It drives normal Chromium or Google Chrome without the signs that give a script away.
 
-## Installation
+- **Harder to detect.** Our test page finds 2 of 21 signs of a script, and none with Rust. It finds 16 with Playwright and 5 with Patchright.
+- **Cheaper to run.** 1.7 times the pages per second of Patchright, for half the browser CPU and 30% less browser memory.
+- **Playwright's API** in Python and Node.js. Change the import and keep your code.
+- **A pool for Rust,** with no Node.js, Python or async runtime. The library itself takes 11 MiB.
+- **Safer by default.** Chromium's sandbox stays on, and WebRTC never goes around your proxy.
 
-**Python**
+![Pages per second, browser CPU per page and browser memory of stophwright, Playwright and Patchright](docs/speed.svg)
+
+Eight pages at once, on the same Chrome and the same machine. Playwright and Patchright are their Python packages. [Benchmarks](docs/benchmarks.md) has every number, how we measured it and where we lose.
+
+## Quick start
+
+`install` downloads Chromium, once. A fresh Linux server also needs [its libraries and fonts](docs/guide/quick-start.md#install).
+
+### Python
 
 ```bash
 pip install stophwright
 stophwright install
 ```
-
-**Node.js**
-
-```bash
-npm install stophwright
-npx stophwright install
-```
-
-**Rust**
-
-```bash
-cargo add stophwright
-cargo install stophwright --features cli --locked
-stophwright install
-```
-
-`stophwright install` downloads Chromium. You run it once.
-
-A fresh Linux server also needs system libraries and fonts:
-
-```bash
-stophwright install-deps      # Node.js: npx stophwright install-deps. Rust: npx playwright install-deps chromium
-```
-
-## Usage
-
-Python:
 
 ```python
 from stophwright.sync_api import sync_playwright
@@ -56,7 +36,12 @@ with sync_playwright() as p:
     browser.close()
 ```
 
-Node.js:
+### Node.js
+
+```bash
+npm install stophwright
+npx stophwright install
+```
 
 ```js
 import { chromium } from "stophwright";
@@ -68,124 +53,13 @@ console.log(await page.title());
 await browser.close();
 ```
 
-The next examples are in Python and use the `browser` and `page` from above. Every method is Playwright's, so [its documentation](https://playwright.dev/python/docs/intro) covers the rest, and Node.js has the same methods.
+### Rust
 
-### Scraping a page
-
-Wait for what you need, then read it. This page builds its content with JavaScript:
-
-```python
-page.goto("https://quotes.toscrape.com/js/")
-page.wait_for_selector(".quote")
-
-for quote in page.locator(".quote").all():
-    print(quote.locator(".author").inner_text(), quote.locator(".text").inner_text())
+```bash
+cargo add stophwright
+cargo install stophwright --features cli --locked
+stophwright install
 ```
-
-### Clicking and typing
-
-```python
-page.goto("https://quotes.toscrape.com/login")
-page.fill("#username", "demo")
-page.fill("#password", "demo")
-page.click("input[type=submit]")
-page.get_by_text("Logout").wait_for()
-```
-
-### Staying logged in
-
-Save the cookies and storage once, then start from them next time:
-
-```python
-page.context.storage_state(path="login.json")
-
-context = browser.new_context(storage_state="login.json")
-page = context.new_page()
-page.goto("https://quotes.toscrape.com")
-```
-
-`login.json` holds a login. Keep it as private as a password.
-
-### Taking a screenshot
-
-```python
-page.screenshot(path="page.png", full_page=True)
-```
-
-### Reading the data behind a page
-
-Many pages load JSON. Take it directly:
-
-```python
-with page.expect_response(lambda r: "/api/quotes" in r.url) as answer:
-    page.goto("https://quotes.toscrape.com/scroll")
-
-print(answer.value.json()["quotes"][0]["text"])
-```
-
-### Skipping images
-
-```python
-page.route("**/*.{png,jpg,jpeg,gif,webp}", lambda route: route.abort())
-```
-
-### Using a proxy
-
-Match the language and time zone to the proxy's country:
-
-```python
-context = browser.new_context(
-    proxy={"server": "http://proxy.example:8080", "username": "user", "password": "pass"},
-    locale="de-DE",
-    timezone_id="Europe/Berlin",
-)
-```
-
-### Opening many pages at once
-
-Give each page a context, so none shares cookies with another:
-
-```python
-import asyncio
-from stophwright.async_api import async_playwright
-
-async def title(browser, url):
-    context = await browser.new_context()
-    page = await context.new_page()
-    await page.goto(url)
-    text = await page.title()
-    await context.close()
-    return text
-
-async def main():
-    async with async_playwright() as p:
-        browser = await p.chromium.launch()
-        urls = [f"https://quotes.toscrape.com/page/{n}/" for n in range(1, 5)]
-        print(await asyncio.gather(*(title(browser, url) for url in urls)))
-        await browser.close()
-
-asyncio.run(main())
-```
-
-### Choosing the browser
-
-```python
-p.chromium.launch()                                   # Chromium
-p.chromium.launch(channel="chrome")                   # Google Chrome
-p.chromium.launch(executable_path="/path/to/chrome")  # your own
-```
-
-`stophwright install chrome` installs Google Chrome if the machine has none.
-
-### Moving from Playwright or Patchright
-
-Change `playwright` or `patchright` to `stophwright` in the import. [Switching](docs/switching.md) lists what else behaves differently.
-
-## Rust
-
-A `Pool` starts browsers when they are needed and shares them between threads. Each read has its own cookies, proxy and time limit.
-
-### Reading a page
 
 ```rust
 use stophwright::{Pool, Read, Settings};
@@ -202,70 +76,49 @@ fn main() -> Result<(), stophwright::Error> {
 }
 ```
 
-It waits until the page's content is there, so you do not name a selector.
+**Coming from Playwright or Patchright?** Change the name in the import. [Switching](docs/switching.md) lists what else behaves differently.
 
-### Knowing when a site blocked you
+## What it hides
 
-```rust
-match &page.challenge {
-    Some(challenge) if !challenge.cleared => println!("blocked by {}", challenge.vendor),
-    _ => println!("{} bytes", page.html.len()),
-}
-```
+Our test page looks for 21 signs. These are the ones that tell the libraries apart most:
 
-stophwright reports a challenge. It does not solve CAPTCHAs.
+| What a page can check | stophwright | Patchright | Playwright |
+|---|---|---|---|
+| `navigator.webdriver` is true | **hidden** | hidden | seen |
+| DevTools reads what the page logs | **hidden** | hidden | seen |
+| The names of the driver in `evaluate` stacks | **hidden** | hidden | seen |
+| Globals left by `expose_function` | **hidden** | hidden | seen |
+| Popups open without a click | **hidden** | hidden | seen |
+| `Headless` in the user agent | **hidden** | seen | seen |
+| The page is as large as the screen | **hidden** | seen | seen |
+| No scrollbars | **hidden** | seen | seen |
+| Embedded sites share storage | **hidden** | seen | seen |
+| Going back loads the page again | seen | hidden | seen |
+| Two tabs both have focus | seen | seen | seen |
+| **Signs found in all** | **2 of 21** | 5 of 21 | 16 of 21 |
 
-### Using a proxy and a time limit
+These are our own checks, headless, with each library's default settings. With a visible window, as its guide advises, Patchright shows 2. We have not measured protected websites yet. The table shows the Python package, and Node.js uses the same files. With Rust, the page finds 0 of the 19 signs that apply to it.
 
-```rust
-let read = Read {
-    url: "https://example.com".to_owned(),
-    proxy: Some("http://user:pass@proxy.example:8080".to_owned()),
-    country: Some("DE".to_owned()),
-    deadline: Duration::from_secs(30),
-    ..Read::default()
-};
-```
+## Documentation
 
-`country` sets the language and time zone for you.
+- [Reading pages](docs/guide/reading-pages.md): waiting for content, taking JSON, knowing when a site blocked you
+- [Clicking, typing and screenshots](docs/guide/using-pages.md): forms, keys and images of a page
+- [Staying logged in](docs/guide/logins.md): saved logins, profiles, sessions that sleep
+- [Proxies](docs/guide/proxies.md): a proxy per context, with its language and time zone
+- [Opening many pages at once](docs/guide/many-pages.md): contexts, the Rust pool, tokio
+- [Blocking requests](docs/guide/blocking.md): images, ads, and addresses you do not trust
+- [Choosing the browser](docs/guide/browsers.md): Chromium, Google Chrome, your own, with or without a window
+- [Errors](docs/guide/errors.md): what can fail, and what to do
+- [Running on a server](docs/guide/servers.md): Linux, the sandbox, Docker
+- [Switching](docs/switching.md) from Playwright or Patchright
+- [Benchmarks](docs/benchmarks.md): every number, how we measured it, where we lose and what a page can still notice
+- [llms-full.txt](llms-full.txt): all of it in one file, for AI tools
 
-The [Rust guide](rust/README.md) covers clicking, tokio, saved sessions and running it on a server.
-
-## Error handling
-
-Python and Node.js raise Playwright's own errors:
-
-```python
-from stophwright.sync_api import TimeoutError
-
-try:
-    page.goto("https://quotes.toscrape.com", timeout=10_000)
-except TimeoutError:
-    print("the page took too long")
-```
-
-In Rust, match on `error.kind()`: `Timeout`, `Proxy`, `Refused`, `Busy` and others.
-
-If `launch()` says the sandbox cannot start, you are running as root or your system blocks it. Use another user, or pass `chromium_sandbox=False`.
-
-## Benchmarks
-
-| | stophwright, Rust | stophwright, Python | Patchright | Playwright |
-|---|---:|---:|---:|---:|
-| Bot signs a page finds | **0 of 19** | **2 of 21** | 5 of 21 | 16 of 21 |
-| Playwright features that work | its own API | **9 of 9** | 5 of 9 | **9 of 9** |
-| Pages per second, 8 at once | **12.4** | **11.5** | 6.8 | 7.4 |
-| Browser CPU per page | **0.20 s** | **0.22 s** | 0.43 s | 0.38 s |
-| Browser memory, peak | **492 MiB** | **517 MiB** | 741 MiB | 646 MiB |
-| Library memory, peak | **11 MiB** | 197 MiB | 219 MiB | 203 MiB |
-| Launch | 93 ms | 102 ms | 92 ms | 89 ms |
-| Launch and load the first page | **250 ms** | 265 ms | 305 ms | 265 ms |
-
-Our own tests on local pages, with the same normal Chrome and each library's default settings, in Python for the last two. Set up as its guide advises, with a visible window, Patchright shows 2 signs. [All results, how we measured them and where we lose](docs/benchmarks.md).
+More about each package: [Python](python/README.md), [Node.js](node/README.md), [Rust](rust/README.md) and its [API reference](https://docs.rs/stophwright).
 
 ## Platforms
 
-Python and Node.js run on Linux, macOS and Windows, wherever Playwright does. The Rust crate runs on Linux and macOS. We test on Linux x64.
+Python 3.11.4 or later and Node.js 20.19, or 22.12 and later, on Linux, macOS and Windows. Rust on Linux and macOS. Every change is tested on each of them.
 
 ## License
 

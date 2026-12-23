@@ -23,6 +23,7 @@ jobs:
         with:
           version: "0.13.7"
       - run: python3 .github/check.py
+      - run: python3 .github/llms.py --check
       - run: uvx ruff@0.17.6 check --config python/pyproject.toml .github
 
   python:

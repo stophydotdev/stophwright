@@ -3,6 +3,7 @@
 | Folder | Check | Test |
 |---|---|---|
 | all | `python3 .github/check.py` | |
+| `docs/` | `python3 .github/llms.py --check`. Without `--check` it writes `llms-full.txt` again | |
 | `python/` | `uv run ruff format --check . && uv run ruff check . && uv run basedpyright` | `uv run pytest` |
 | `node/` | `npm run check` | `npm test` |
 | `rust/` | `cargo fmt --check && cargo clippy --all-targets` | `cargo test` |

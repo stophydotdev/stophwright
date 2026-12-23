@@ -1,0 +1,49 @@
+# stophwright
+
+> A browser library for scraping and AI agents, for Python, Node.js and Rust. It drives normal Chromium or Google Chrome and hides the signs that a script is in control. Python and Node.js have Playwright's API. Rust has an API of its own, built around a pool.
+
+All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/stophwright/main/llms-full.txt
+
+## Install
+
+- Python 3.11.4 or later: `pip install stophwright`, then `stophwright install`
+- Node.js 20.19, or 22.12 and later: `npm install stophwright`, then `npx stophwright install`
+- Rust, on Linux and macOS: `cargo add stophwright`, then `cargo install stophwright --features cli --locked` and `stophwright install`
+
+## Rules that prevent mistakes
+
+- Python and Node.js: write Playwright code and change only the import. `from stophwright.sync_api import sync_playwright`, `from stophwright.async_api import async_playwright`, `import { chromium } from "stophwright"`.
+- Only `chromium` launches. `firefox` and `webkit` refuse.
+- Do not set `user_agent` or `viewport`. Both make a page easier to detect. `page.viewport_size` is `None` unless you set one.
+- With a proxy, set `locale` and `timezone_id` (Python) or `locale` and `timezoneId` (Node.js) to match its country. In Rust, set `country`.
+- The sandbox is on, and Chromium's sandbox refuses root. Run as another user before you turn it off.
+- `connect()` and `connect_over_cdp()` in Python and Node.js hide nothing. Start the browser with `launch()`.
+- Call `expose_function` before you open the page.
+- `@playwright/test` does not use stophwright.
+- Rust calls block. From async code, use `tokio::task::spawn_blocking`.
+- Rust: make one `Pool` and share it. Do not make one for each read.
+- Rust: a pool refuses `Launch::proxy` and `Launch::profile`. Give each `Read` its proxy, and keep logins as `Parked` sessions.
+- Rust: a page that answers 404 or 500 is `Ok`. Check `page.status`, and `page.challenge` for a block.
+- Rust: inside `with_page`, pause with `page.wait(time)`, not `thread::sleep`.
+- Rust: `click` does not wait for the element. Call `wait_for` first.
+- Rust: use `Filter::public()` for addresses that someone else chose.
+- stophwright does not solve CAPTCHAs.
+
+## Guide
+
+- [Quick start](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/quick-start.md): installing, and opening a first page
+- [Reading pages](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/reading-pages.md): waiting for content, taking JSON, knowing when a site blocked you
+- [Clicking, typing and screenshots](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/using-pages.md): forms, keys and images of a page
+- [Staying logged in](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/logins.md): saved logins, profiles, `Parked` sessions
+- [Proxies](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/proxies.md): a proxy per context, with its language and time zone
+- [Opening many pages at once](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/many-pages.md): contexts, the Rust pool and its settings, tokio
+- [Blocking requests](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/blocking.md): images, ads, and addresses you do not trust
+- [Choosing the browser](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/browsers.md): Chromium, Google Chrome, your own, with or without a window
+- [Errors](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/errors.md): what can fail, and every `ErrorKind`
+- [Running on a server](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/guide/servers.md): Linux, the sandbox, Docker
+- [From Playwright or Patchright](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/switching.md): what to change, and what behaves differently
+- [Deploying the Rust library](https://raw.githubusercontent.com/stophydotdev/stophwright/main/rust/DEPLOY.md): servers, Docker, several machines, Fly.io
+
+## Optional
+
+- [Benchmarks](https://raw.githubusercontent.com/stophydotdev/stophwright/main/docs/benchmarks.md): every number, how it was measured and what a page can still notice

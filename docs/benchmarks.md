@@ -29,6 +29,8 @@ With the Python and Node.js packages:
 
 - Two tabs both say they have focus, and going back loads the page again. These are the two signs of the 21.
 - A page that replaces its own functions sees `evaluate` call them, as if one of its own scripts did, but at a line the page may not have.
+- Closing a tab of a context with its own language or time zone can show the browser's own to another open tab of the same site.
+- A page that is already open can watch `expose_function` add its name. Call it before you open the page.
 - `console.table` on a large object is slow once your script listens to the console or to page errors, or records a trace.
 
 ## Speed and cost

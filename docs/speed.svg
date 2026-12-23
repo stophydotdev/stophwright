@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="236" viewBox="0 0 880 236" role="img" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"><title>Speed and cost with eight pages at once</title>
+<rect width="880" height="236" rx="8" fill="#ffffff"/>
+<text x="140" y="97" text-anchor="end" font-size="13" fill="#191919" font-weight="600">stophwright, Rust</text>
+<text x="140" y="131" text-anchor="end" font-size="13" fill="#191919" font-weight="600">stophwright, Python</text>
+<text x="140" y="165" text-anchor="end" font-size="13" fill="#666666">Playwright</text>
+<text x="140" y="199" text-anchor="end" font-size="13" fill="#666666">Patchright</text>
+<text x="150" y="34" font-size="14" font-weight="600" fill="#191919">Pages per second</text><text x="150" y="53" font-size="12" fill="#666666">higher is better</text>
+<path d="M149.5 76V212" stroke="#d9d9d9"/>
+<path d="M150 84h152.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#257de0"/><text x="313.0" y="97" font-size="13" fill="#191919">12.4</text>
+<path d="M150 118h140.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#257de0"/><text x="301.7" y="131" font-size="13" fill="#191919">11.5</text>
+<path d="M150 152h89.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#a6a6a6"/><text x="250.1" y="165" font-size="13" fill="#191919">7.4</text>
+<path d="M150 186h81.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#a6a6a6"/><text x="242.5" y="199" font-size="13" fill="#191919">6.8</text>
+<text x="390" y="34" font-size="14" font-weight="600" fill="#191919">Browser CPU per page</text><text x="390" y="53" font-size="12" fill="#666666">seconds, lower is better</text>
+<path d="M389.5 76V212" stroke="#d9d9d9"/>
+<path d="M390 84h68.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#257de0"/><text x="469.6" y="97" font-size="13" fill="#191919">0.20</text>
+<path d="M390 118h75.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#257de0"/><text x="476.8" y="131" font-size="13" fill="#191919">0.22</text>
+<path d="M390 152h133.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#a6a6a6"/><text x="534.9" y="165" font-size="13" fill="#191919">0.38</text>
+<path d="M390 186h152.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#a6a6a6"/><text x="553.0" y="199" font-size="13" fill="#191919">0.43</text>
+<text x="630" y="34" font-size="14" font-weight="600" fill="#191919">Browser memory, peak</text><text x="630" y="53" font-size="12" fill="#666666">MiB, lower is better</text>
+<path d="M629.5 76V212" stroke="#d9d9d9"/>
+<path d="M630 84h99.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#257de0"/><text x="740.6" y="97" font-size="13" fill="#191919">492</text>
+<path d="M630 118h104.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#257de0"/><text x="745.8" y="131" font-size="13" fill="#191919">517</text>
+<path d="M630 152h132.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#a6a6a6"/><text x="773.0" y="165" font-size="13" fill="#191919">646</text>
+<path d="M630 186h152.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#a6a6a6"/><text x="793.0" y="199" font-size="13" fill="#191919">741</text>
+</svg>
