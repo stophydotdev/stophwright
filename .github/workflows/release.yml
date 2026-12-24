@@ -4,53 +4,87 @@ on:
   push:
     branches: [main]
 
+concurrency: release
+
 permissions:
   contents: read
 
 jobs:
-  tag:
+  version:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    concurrency: release-tag
-    permissions:
-      contents: write
     outputs:
-      python: ${{ steps.new.outputs.python }}
-      node: ${{ steps.new.outputs.node }}
-      rust: ${{ steps.new.outputs.rust }}
+      tag: ${{ steps.find.outputs.tag }}
+      ref: ${{ steps.find.outputs.ref }}
+      python: ${{ steps.find.outputs.python }}
+      node: ${{ steps.find.outputs.node }}
+      rust: ${{ steps.find.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Tag the version if it is new
-        id: new
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Find the packages that lack this version, and the commit to publish
+        id: find
         run: |
           version=$(python3 .github/version.py)
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version"; then exit 0; fi
+          tagged=$(git ls-remote --tags origin "refs/tags/v$version")
+          {
+            echo "tag=v$version"
+            echo "ref=${tagged:+v$version}"
+          } >> "$GITHUB_OUTPUT"
           python3 .github/unpublished.py "$version" >> "$GITHUB_OUTPUT"
-          gh release create "v$version" --target "$GITHUB_SHA" --title "v$version" --generate-notes
 
   test-python:
-    needs: tag
-    if: needs.tag.outputs.python == 'true'
+    needs: version
+    if: needs.version.outputs.python == 'true'
     uses: ./.github/workflows/ci.yml
     with:
       package: python
+      ref: ${{ needs.version.outputs.ref || github.sha }}
+
+  test-node:
+    needs: version
+    if: needs.version.outputs.node == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      package: node
+      ref: ${{ needs.version.outputs.ref || github.sha }}
+
+  test-rust:
+    needs: version
+    if: needs.version.outputs.rust == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      package: rust
+      ref: ${{ needs.version.outputs.ref || github.sha }}
+
+  tag:
+    needs: [version, test-python, test-node, test-rust]
+    if: ${{ !failure() && !cancelled() && !needs.version.outputs.ref }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
 
   python:
-    needs: test-python
+    needs: [version, test-python, tag]
+    if: ${{ !cancelled() && needs.test-python.result == 'success' && (needs.version.outputs.ref || needs.tag.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: pypi
-    concurrency: release-python
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.version.outputs.tag }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
@@ -58,19 +92,12 @@ jobs:
       - run: uv build --out-dir dist python && rm -f dist/.gitignore
       - run: uv publish --trusted-publishing always dist/*
 
-  test-node:
-    needs: tag
-    if: needs.tag.outputs.node == 'true'
-    uses: ./.github/workflows/ci.yml
-    with:
-      package: node
-
   node:
-    needs: test-node
+    needs: [version, test-node, tag]
+    if: ${{ !cancelled() && needs.test-node.result == 'success' && (needs.version.outputs.ref || needs.tag.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: npm
-    concurrency: release-node
     permissions:
       contents: read
       id-token: write
@@ -80,6 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.version.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -88,25 +116,19 @@ jobs:
       - run: npm ci
       - run: npm publish --access public
 
-  test-rust:
-    needs: tag
-    if: needs.tag.outputs.rust == 'true'
-    uses: ./.github/workflows/ci.yml
-    with:
-      package: rust
-
   rust:
-    needs: test-rust
+    needs: [version, test-rust, tag]
+    if: ${{ !cancelled() && needs.test-rust.result == 'success' && (needs.version.outputs.ref || needs.tag.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: crates
-    concurrency: release-rust
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.version.outputs.tag }}
           persist-credentials: false
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
