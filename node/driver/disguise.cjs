@@ -18,6 +18,8 @@ const SHOWN = new Set([OVERRIDE, "Emulation.setLocaleOverride", "Emulation.setTi
 const DETACH = "Target.detachFromTarget";
 const VERSION_TIMEOUT_MS = 5000;
 const SMALLEST_BROWSER = 50_000_000;
+const LARGEST_SCRIPT = 100_000;
+const ONE_BROWSER = /^exec (?<quote>"?)(?<path>\/[\w./+-]+)\k<quote>(?:\s|$)/u;
 
 /** What Chromium reports for each Windows build, from the first build that has it. */
 const WINDOWS_CONTRACTS = Object.entries({
@@ -62,15 +64,36 @@ const attempt = (work) => {
   return done;
 };
 
+/** The browser a script starts, as those of Linux distributions do: its last line is its only
+ * `exec`, of an absolute path without variables. */
+function startedBy(script) {
+  if (statSync(script).size > LARGEST_SCRIPT) return;
+  const [first, ...rest] = readFileSync(script, "utf8").split("\n");
+  const lines = rest.map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+  const last = lines.pop() ?? "";
+  if (!first.startsWith("#!") || lines.some((line) => line.includes("exec"))) return;
+  return ONE_BROWSER.exec(last)?.groups.path;
+}
+
+/** Which build a file is. A script counts together with the browser it starts, so an update of
+ * either is noticed. */
+function buildOf(file) {
+  const { ino, mtimeNs, size } = statSync(file, { bigint: true });
+  const browser = attempt(() => statSync(startedBy(file), { bigint: true }));
+  if (!browser || browser.size < SMALLEST_BROWSER) return { ino, changed: mtimeNs, size };
+  const changed = [mtimeNs, browser.ino, browser.mtimeNs].join("-");
+  return { ino, changed, size: browser.size };
+}
+
 /** Asking starts a process, so the answer is kept for the next one, in a file the Rust crate shares.
  * A small file may be a script, which stays the same when the browser behind it is updated. */
 function remembered(file) {
-  const { ino, mtimeNs, size } = statSync(file, { bigint: true });
+  const { ino, changed, size } = buildOf(file);
   if (size < SMALLEST_BROWSER) return asked(file);
   const { STOPHWRIGHT_HOME, XDG_CACHE_HOME: xdg = "" } = process.env;
   const cache = isAbsolute(xdg) ? xdg : join(homedir(), ".cache");
   const versions = join(STOPHWRIGHT_HOME || join(cache, "stophwright"), "versions");
-  const kept = join(versions, `${ino}-${size}-${mtimeNs}`);
+  const kept = join(versions, `${ino}-${size}-${changed}`);
   const known = attempt(() => readFileSync(kept, "utf8"));
   if (known?.endsWith("\n") && VERSION.test(known)) return known;
   const version = asked(file);
