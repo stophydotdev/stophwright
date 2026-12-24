@@ -13,6 +13,19 @@ use super::{POLL, SHUTDOWN_GRACE, members};
 use crate::browser::identity::random_seed;
 use crate::poll;
 
+/// Every process of a browser: those its `cgroup` lists or, without one that answers, those of its
+/// process group, which takes a look at every process on the machine.
+pub(crate) fn processes_of(group: i32, cgroup: Option<&Path>) -> Vec<i32> {
+    let listed = cgroup.and_then(listed).filter(|pids| !pids.is_empty());
+    listed.unwrap_or_else(|| members(group).collect())
+}
+
+/// `None` when the cgroup cannot be read, as once it is gone.
+fn listed(cgroup: &Path) -> Option<Vec<i32>> {
+    let pids = fs::read_to_string(cgroup.join("cgroup.procs")).ok()?;
+    Some(pids.lines().filter_map(|pid| pid.parse().ok()).collect())
+}
+
 pub(crate) const CGROUPS: &str = "/sys/fs/cgroup";
 
 /// This process's cgroup v2 folder.
@@ -68,9 +81,12 @@ impl Cgroup {
         }
     }
 
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(crate) fn processes(&self) -> Vec<i32> {
-        let listed = fs::read_to_string(self.path.join("cgroup.procs")).unwrap_or_default();
-        listed.lines().filter_map(|pid| pid.parse().ok()).collect()
+        listed(&self.path).unwrap_or_default()
     }
 
     /// Kills every process in the cgroup and waits until none is left, for at most
@@ -106,9 +122,10 @@ impl Drop for Cgroup {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::process::CommandExt;
     use std::process::Command;
 
-    use super::Cgroup;
+    use super::{Cgroup, processes_of};
 
     #[test]
     fn a_folder_that_is_no_cgroup_is_removed_and_never_gets_a_control_file() {
@@ -125,6 +142,29 @@ mod tests {
         assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
         drop(plain);
         assert!(!parent.exists(), "an empty folder is removed");
+    }
+
+    #[test]
+    fn a_cgroup_that_does_not_answer_leaves_the_process_group_to_list() {
+        let mut leader = Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let group = i32::try_from(leader.id()).unwrap();
+        let empty = std::env::temp_dir().join(format!("stophwright-empty-{group}"));
+        std::fs::create_dir(&empty).unwrap();
+        let unread = processes_of(group, Some(&empty));
+        std::fs::write(empty.join("cgroup.procs"), "").unwrap();
+        let nobody = processes_of(group, Some(&empty));
+        std::fs::write(empty.join("cgroup.procs"), "1\n2\n").unwrap();
+        let two = processes_of(group, Some(&empty));
+        let without = processes_of(group, None);
+        std::fs::remove_dir_all(&empty).unwrap();
+        leader.kill().unwrap();
+        leader.wait().unwrap();
+        assert_eq!([unread, nobody, without], [[group], [group], [group]]);
+        assert_eq!(two, [1, 2]);
     }
 
     #[test]
