@@ -87,7 +87,8 @@ it(
       page.on("pageerror", (error) => heard.push(error.message));
       page.on("console", (message) => heard.push(message.text()));
       await page.reload();
-      await page.waitForTimeout(300);
+      for (let tries = 0; heard.length < 3 && tries < 50; tries += 1)
+        await page.waitForTimeout(100);
       assert.deepEqual(heard, ["early", "late", "broken"]);
     });
   },
