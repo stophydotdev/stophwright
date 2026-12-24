@@ -8,6 +8,7 @@ const { Disguise, hideHeadless } = require("./disguise.cjs");
 const { Runtime } = require("./runtime.cjs");
 const { patchScripts } = require("./scripts.cjs");
 const { takeSize, Windows } = require("./window.cjs");
+const { IdleWorker } = require("./worker.cjs");
 
 const COMMANDS_FD = 3;
 const EVENTS_FD = 4;
@@ -23,7 +24,7 @@ const capture = { on: false };
 /** The DevTools pipe between Playwright's driver and one browser. What it does not know, it
  * passes on unchanged. */
 class Pipe {
-  constructor(commands, events, { identity, size }) {
+  constructor(commands, events, { hasNewProfile, identity, size }) {
     this.lastId = FIRST_OWN_ID;
     this.replies = new Map();
     this.ownReplies = new Map();
@@ -34,6 +35,7 @@ class Pipe {
     this.runtime = new Runtime(this, capture);
     this.disguise = new Disguise(this, identity);
     this.windows = new Windows(this, size);
+    this.idleWorker = hasNewProfile ? new IdleWorker(this) : undefined;
     commands.write = (text) => {
       if (text !== "\0") this.receiveCommand(text);
       return true;
@@ -74,6 +76,7 @@ class Pipe {
     const parse = () => JSON.parse(frame.toString("utf8", 0, frame.length - 1));
     const event = EVENT_NAME.exec(header)?.groups.name;
     if (event) {
+      if (this.idleWorker?.handlesEvent(event, parse)) return;
       this.disguise.observe(event, parse);
       if (!this.runtime.handlesEvent(event, parse, frame)) this.forward(frame);
     } else {
@@ -131,7 +134,11 @@ function takeMark(args) {
 /** Changes the switches of a browser that stophwright starts, and returns what its `Pipe` needs. */
 function prepare({ args = [], file }, browsers) {
   if (!takeMark(args)) return;
-  const ready = { identity: hideHeadless(file, args, browsers), size: takeSize(args) };
+  const ready = {
+    hasNewProfile: args.includes("--no-startup-window"),
+    identity: hideHeadless(file, args, browsers),
+    size: takeSize(args),
+  };
   return args.includes("--remote-debugging-pipe") ? ready : undefined;
 }
 

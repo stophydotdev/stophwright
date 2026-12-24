@@ -66,6 +66,26 @@ it("a page finds the names that Chrome has and none that it dropped", needsBrows
   await browser.close();
 });
 
+it("a new browser soon ends the worker that no page asked for", needsBrowser, async () => {
+  const browser = await chromium.launch();
+  const session = await browser.newBrowserCDPSession();
+  const workers = async () => {
+    const { targetInfos } = await session.send("Target.getTargets", { filter: [{}] });
+    return targetInfos.filter(({ type }) => type === "service_worker").length;
+  };
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  await wait(1500);
+  for (let tries = 0; (await workers()) > 0 && tries < 50; tries += 1) await wait(100);
+  assert.equal(await workers(), 0);
+  const page = await browser.newPage();
+  await page.route("**/*", (route) =>
+    route.fulfill({ body: "<p>x</p>", contentType: "text/html" }),
+  );
+  await page.goto("https://www.google.com/");
+  assert.equal(await page.evaluate("typeof chrome.runtime?.sendMessage"), "function");
+  await browser.close();
+});
+
 it("a closed page leaves no renderer behind", needsBrowser, async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext();
