@@ -127,7 +127,7 @@ it("a macOS version has three numbers, as in Chromium", () => {
   assert.deepEqual(["26", "15.5", "15.5.1"].map(threeNumbers), ["26.0.0", "15.5.0", "15.5.1"]);
 });
 
-it("a browser is asked for its version once, and a script in front of one every time", {
+it("a browser is asked for its version once, and a script that hides which every time", {
   skip: process.platform === "win32" && "Windows reads the version from a folder",
 }, () => {
   const home = folder();
@@ -143,14 +143,23 @@ it("a browser is asked for its version once, and a script in front of one every 
       encoding: "utf8",
       env: { ...process.env, STOPHWRIGHT_HOME: home },
     });
-  for (const [size, times] of [
-    [60_000_000, 1],
-    [script.length, 2],
-  ] as const) {
+  const write = (path: string, text: string, size = text.length) => {
+    writeFileSync(path, text, { mode: 0o755 });
+    truncateSync(path, size);
+  };
+  const askedBy = () => {
     writeFileSync(asked, "");
-    writeFileSync(file, script, { mode: 0o755 });
-    truncateSync(file, size);
     for (const agent of [start(), start()]) assert.match(agent, /Chrome\/159\.0\.0\.0/u);
-    assert.equal(readFileSync(asked, "utf8").length, times);
-  }
+    return readFileSync(asked, "utf8").length;
+  };
+  write(file, script, 60_000_000);
+  assert.equal(askedBy(), 1);
+  write(file, script);
+  assert.equal(askedBy(), 2);
+  const browser = join(home, "browser");
+  write(browser, script, 60_000_000);
+  write(file, `#!/bin/sh\n# starts the browser\nexec ${browser} "$@"\n`);
+  assert.equal(askedBy(), 1);
+  write(browser, script, 60_000_001);
+  assert.equal(askedBy(), 1, "an update of the browser went unnoticed");
 });

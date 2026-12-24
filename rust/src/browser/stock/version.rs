@@ -1,7 +1,7 @@
 //! Which browser a file starts, in the browser's own words.
 
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, Metadata};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,7 @@ use crate::{home, poll};
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 const RECHECK: Duration = Duration::from_millis(2);
 const SMALLEST_BROWSER: u64 = 50_000_000;
+const LARGEST_SCRIPT: u64 = 100_000;
 
 /// The brand a page sees, and a version such as `159.0.8154.112`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,10 +61,31 @@ fn remembered(chrome: &Path, kept: Option<PathBuf>) -> Option<Version> {
     Some(version)
 }
 
+/// A script counts together with the browser it starts, so an update of either is noticed.
 fn build(chrome: &Path) -> Option<Build> {
+    let changed = |file: &Metadata| format!("{}{:09}", file.mtime(), file.mtime_nsec());
     let file = fs::metadata(chrome).ok()?;
-    let changed = format!("{}{:09}", file.mtime(), file.mtime_nsec());
-    Some((file.ino(), file.size(), changed))
+    let started = started_by(chrome, file.size()).and_then(|browser| fs::metadata(browser).ok());
+    let Some(browser) = started.filter(|browser| browser.size() >= SMALLEST_BROWSER) else {
+        return Some((file.ino(), file.size(), changed(&file)));
+    };
+    let both = [changed(&file), browser.ino().to_string(), changed(&browser)];
+    Some((file.ino(), browser.size(), both.join("-")))
+}
+
+/// The browser a script starts, as those of Linux distributions do: its last line is its only
+/// `exec`, of an absolute path without variables.
+fn started_by(script: &Path, size: u64) -> Option<PathBuf> {
+    let text = (size <= LARGEST_SCRIPT).then(|| fs::read_to_string(script).ok())??;
+    let lines = text.strip_prefix("#!")?.lines().map(str::trim);
+    let mut lines = lines.filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let last = lines.next_back()?;
+    let path = last.strip_prefix("exec ")?.split_whitespace().next()?;
+    let path = path.trim_matches('"');
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._+-".contains(c);
+    let one =
+        path.starts_with('/') && path.chars().all(plain) && !lines.any(|l| l.contains("exec"));
+    one.then(|| path.into())
 }
 
 /// A small file may be a script, which stays the same when the browser behind it is updated.
@@ -111,7 +133,7 @@ mod tests {
     use std::fs::{self, File};
     use std::os::unix::fs::PermissionsExt;
 
-    use super::{SMALLEST_BROWSER, Version, build, kept, of, parsed, remembered};
+    use super::{SMALLEST_BROWSER, Version, build, kept, of, parsed, remembered, started_by};
     use crate::browser::identity::random_seed;
 
     #[test]
@@ -141,6 +163,44 @@ mod tests {
         assert_eq!(builds[0], None);
         assert!(builds[1].is_some() && builds[2].is_some());
         assert_ne!(builds[1], builds[2]);
+    }
+
+    #[test]
+    fn a_script_counts_as_the_one_browser_it_starts() {
+        let script =
+            std::env::temp_dir().join(format!("stophwright-script-{:016x}", random_seed()));
+        let browser = script.with_extension("browser");
+        let path = browser.to_str().unwrap();
+        let sized = |size| File::create(&browser).unwrap().set_len(size).unwrap();
+        let written = |text: String| {
+            fs::write(&script, text).unwrap();
+            started_by(&script, 1)
+        };
+        for text in [
+            format!("#!/bin/sh\n# exec /old\nflags=\n  exec {path} $flags \"$@\"\n"),
+            format!("#!/bin/sh\nexec \"{path}\" \"$@\"\n"),
+        ] {
+            assert_eq!(written(text).as_ref(), Some(&browser));
+        }
+        sized(SMALLEST_BROWSER);
+        let first = build(&script).unwrap();
+        assert!(kept(&first).is_some());
+        sized(SMALLEST_BROWSER + 1);
+        assert_ne!(build(&script).unwrap(), first, "an update went unnoticed");
+        sized(SMALLEST_BROWSER - 1);
+        assert_eq!(kept(&build(&script).unwrap()), None, "another script");
+        for text in [
+            format!("#!/bin/sh\n[ $BETA ] && exec /beta\nexec {path}\n"),
+            format!("#!/bin/sh\nif [ $BETA ]; then\nexec {path}\nfi\n/stable\n"),
+            "#!/bin/sh\nexec \"$HERE/chrome\" \"$@\"\n".to_owned(),
+            "#!/bin/sh\nexec /opt/$CHANNEL/chrome\n".to_owned(),
+            "#!/bin/sh\nexec -a \"$0\" /opt/chrome\n".to_owned(),
+            format!("exec {path}\n"),
+        ] {
+            assert_eq!(written(text.clone()), None, "{text}");
+        }
+        fs::remove_file(&script).unwrap();
+        fs::remove_file(&browser).unwrap();
     }
 
     #[test]
