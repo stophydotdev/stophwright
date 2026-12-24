@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::browser::{Caps, Context, Page};
+use crate::browser::{Browser, Caps, Context, Page};
 use crate::error::{ErrorKind, Result};
 use crate::poll;
 use crate::pool::PageOptions;
@@ -154,4 +154,17 @@ fn a_page_with_a_hundred_megabyte_dom_is_too_large_and_never_crosses() {
     );
     let grew = most.saturating_sub(before);
     assert!(grew < cap, "grew {} MiB", grew >> 20);
+}
+
+#[test]
+fn another_client_finds_a_lent_page_by_its_address_and_id() {
+    let titled = "data:text/html,<title>lent</title>";
+    let found = pool().with_page(SECONDS, &PageOptions::default(), |page| {
+        page.goto(titled)?;
+        let other = Browser::connect(page.cdp_url())?;
+        let mut connection = other.connection.clone();
+        let asked = json!({"targetId": page.id()});
+        connection.call("Target.getTargetInfo", asked, None)
+    });
+    assert_eq!(found.unwrap()["targetInfo"]["title"], "lent");
 }

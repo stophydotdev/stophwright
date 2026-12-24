@@ -615,7 +615,7 @@ It closes when it drops.
 
 ## Join a browser that already runs
 
-- **Rust:** `browser.cdp_url()` lets another program join yours, and `Browser::connect` joins one that runs elsewhere.
+- **Rust:** `browser.cdp_url()` lets another program join yours. In `with_page`, `page.cdp_url()` and `page.id()` lead it to the page you hold. `Browser::connect` joins one that runs elsewhere.
 - **Python and Node.js:** `connect_over_cdp()` and `connectOverCDP()` are Playwright's own, and hide nothing.
 
 Whoever has the address of a browser controls it. Keep it private.
