@@ -33,7 +33,7 @@ use crate::cdp::Connection;
 use crate::net::block::Blocker;
 use crate::net::proxy::guard::Guard;
 use crate::net::proxy::{Local, Upstream};
-pub(crate) use cgroup::{CGROUPS, Cgroup, own_cgroup};
+pub(crate) use cgroup::{CGROUPS, Cgroup, own_cgroup, processes_of};
 use endpoint::wait_for_endpoint;
 use guardian::Guardian;
 pub(crate) use owned::Started;
@@ -124,6 +124,10 @@ impl Browser {
 
     pub(crate) fn pid(&self) -> Pid {
         Pid::from_child(&self.child)
+    }
+
+    pub(crate) fn cgroup(&self) -> Option<PathBuf> {
+        self.cgroup.as_ref().map(|cgroup| cgroup.path().to_owned())
     }
 }
 

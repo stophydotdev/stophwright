@@ -108,7 +108,7 @@ impl BrowserContext<'_> {
         let mut connection = self.browser.connection.clone();
         let began = Instant::now();
         let killed = Killed::default();
-        let watch = Capped::start(self.browser.group, self.browser.memory, &killed);
+        let watch = Capped::start((self.browser.group, None), self.browser.memory, &killed);
         let spending = connection.spending(ends);
         if let Some((last, watching)) = self.last.take() {
             let close = json!({"targetId": last.id});
