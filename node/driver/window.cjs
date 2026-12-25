@@ -6,32 +6,37 @@ const SIZE = /^--window-size=(?<width>\d+),(?<height>\d+)$/u;
 const SIZED = /^--(?:window-size=|start-maximized|start-fullscreen)/u;
 
 /**
- * Takes the window's size out of the switches of a headless browser about to start, and returns it
- * for `Windows`. Chromium would give that size to every popup, whatever the page asked for. A browser
- * that opens a window by itself keeps the switch, and so does one the caller gave a size too.
+ * Returns how `Windows` opens the pages of a browser about to start. Headless, each gets a window of
+ * its own: Chromium draws the tabs behind another about once a second, and a click waits for that.
+ *
+ * It takes the window's size out of the switches, as Chromium would give that size to every popup,
+ * whatever the page asked for. A browser that opens a window by itself keeps the switch, and so does
+ * one the caller gave a size too.
  */
-function takeSize(args) {
+function takeOpening(args) {
+  if (!args.some((arg) => HEADLESS.test(arg))) return;
+  const newWindow = true;
   const [own, ...others] = args.filter((arg) => SIZED.test(arg));
   const size = SIZE.exec(own ?? "")?.groups;
-  const opensNone = args.includes("--no-startup-window") && args.some((arg) => HEADLESS.test(arg));
-  if (!(size && opensNone) || others.length > 0) return;
+  const opensNone = args.includes("--no-startup-window");
+  if (!(size && opensNone) || others.length > 0) return { newWindow };
   args.splice(args.indexOf(own), 1);
-  return { width: Number(size.width), height: Number(size.height) };
+  return { newWindow, width: Number(size.width), height: Number(size.height) };
 }
 
-/** Opens the windows of the script's pages at `size`, or as the browser does when it has none. */
+/** Opens the script's pages as `opening` says, or as the browser does when it is undefined. */
 class Windows {
-  constructor(pipe, size) {
+  constructor(pipe, opening) {
     this.pipe = pipe;
-    this.opening = size;
+    this.opening = opening;
   }
 
-  /** A page that joins an open window as its next tab cannot have a size, so Chromium refuses it
-   * at once, and is asked again without one. */
+  /** The script's own choices win. A page it wants as a tab of an open window cannot have a size, so
+   * Chromium refuses it at once, and is asked again without one. */
   handlesCommand(name, text) {
     if (!this.opening || name !== CREATE) return false;
     const { id, params, sessionId } = JSON.parse(text);
-    this.pipe.send(sessionId, CREATE, { ...params, ...this.opening }, ({ result }) => {
+    this.pipe.send(sessionId, CREATE, { ...this.opening, ...params }, ({ result }) => {
       if (result) this.pipe.emit({ id, result, sessionId });
       else this.pipe.write(text);
     });
@@ -39,4 +44,4 @@ class Windows {
   }
 }
 
-module.exports = { takeSize, Windows };
+module.exports = { takeOpening, Windows };

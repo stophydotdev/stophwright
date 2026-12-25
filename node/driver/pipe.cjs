@@ -7,7 +7,7 @@ const { join } = require("node:path");
 const { Disguise, hideHeadless } = require("./disguise.cjs");
 const { Runtime } = require("./runtime.cjs");
 const { patchScripts } = require("./scripts.cjs");
-const { takeSize, Windows } = require("./window.cjs");
+const { takeOpening, Windows } = require("./window.cjs");
 
 const COMMANDS_FD = 3;
 const EVENTS_FD = 4;
@@ -23,7 +23,7 @@ const capture = { on: false };
 /** The DevTools pipe between Playwright's driver and one browser. What it does not know, it
  * passes on unchanged. */
 class Pipe {
-  constructor(commands, events, { identity, size }) {
+  constructor(commands, events, { identity, opening }) {
     this.lastId = FIRST_OWN_ID;
     this.replies = new Map();
     this.ownReplies = new Map();
@@ -33,7 +33,7 @@ class Pipe {
     this.toDriver.resume = () => events.resume();
     this.runtime = new Runtime(this, capture);
     this.disguise = new Disguise(this, identity);
-    this.windows = new Windows(this, size);
+    this.windows = new Windows(this, opening);
     commands.write = (text) => {
       if (text !== "\0") this.receiveCommand(text);
       return true;
@@ -131,7 +131,7 @@ function takeMark(args) {
 /** Changes the switches of a browser that stophwright starts, and returns what its `Pipe` needs. */
 function prepare({ args = [], file }, browsers) {
   if (!takeMark(args)) return;
-  const ready = { identity: hideHeadless(file, args, browsers), size: takeSize(args) };
+  const ready = { identity: hideHeadless(file, args, browsers), opening: takeOpening(args) };
   return args.includes("--remote-debugging-pipe") ? ready : undefined;
 }
 

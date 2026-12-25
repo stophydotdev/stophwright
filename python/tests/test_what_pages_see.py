@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from stophwright.sync_api import Page, sync_playwright
+from stophwright.sync_api import BrowserContext, Page, sync_playwright
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -35,6 +35,14 @@ CHROME_159 = """() => [
   ['fence', 'Fence', 'FencedFrameConfig', 'HTMLFencedFrameElement'].some((name) => name in window),
 ]"""
 MANY_RENDERERS = 4
+FRAME_MS = """() => new Promise((done) => {
+  const start = performance.now();
+  let frames = 0;
+  const next = () => ++frames < 10
+    ? requestAnimationFrame(next) : done((performance.now() - start) / 10);
+  next();
+})"""
+SLOW_FRAME_MS = 200
 STACK = """<h1>x</h1><script>
 const find = document.querySelector.bind(document);
 document.querySelector = (tag) => { window.stack = new Error().stack; return find(tag); };
@@ -154,6 +162,29 @@ def test_every_kind_of_page_has_a_window_that_fits_its_screen(site: str, tmp_pat
         persistent = p.chromium.launch_persistent_context(tmp_path / "profile")
         check(persistent.pages[0])
         persistent.close()
+
+
+def test_every_page_of_a_context_draws_at_full_speed_after_clicks(
+    site: str, tmp_path: Path
+) -> None:
+    def check(context: BrowserContext) -> None:
+        pages = [context.new_page() for _ in range(3)]
+        for page in pages:
+            page.goto(site)
+        for page in pages:
+            page.click("button")
+            page.click("h1")
+        assert max(cast("float", page.evaluate(FRAME_MS)) for page in pages) < SLOW_FRAME_MS
+        pages[0].evaluate("document.cookie = 'a=b'")
+        assert pages[2].evaluate("document.cookie") == "a=b"
+        context.close()
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        check(browser.new_context())
+        browser.close()
+        check(p.chromium.launch(args=["--window-size=900,700"]).new_context())
+        check(p.chromium.launch_persistent_context(tmp_path / "profile"))
 
 
 def test_a_page_finds_the_names_that_chrome_has_and_none_that_it_dropped(site: str) -> None:

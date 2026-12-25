@@ -39,6 +39,14 @@ const SHARED = `new Promise((done) => {
 const ARCHITECTURE = `navigator.userAgentData.getHighEntropyValues(["architecture"])
   .then(({ architecture }) => architecture)`;
 
+const FRAME_MS = `new Promise((done) => {
+  const start = performance.now();
+  let frames = 0;
+  const next = () => ++frames < 10
+    ? requestAnimationFrame(next) : done((performance.now() - start) / 10);
+  next();
+})`;
+
 async function check(page: Page): Promise<void> {
   await page.goto(url);
   assert.deepEqual(await page.evaluate(WINDOW), DESKTOP);
@@ -102,6 +110,22 @@ it("a shared worker sees what its page sees", needsBrowser, async () => {
     await page.goto(url);
     const seen = await page.evaluate(SHARED);
     assert.deepEqual(seen, [await page.evaluate(ARCHITECTURE), ...Object.values(country)]);
+  }
+  await browser.close();
+});
+
+it("every page of a context draws at full speed after clicks", needsBrowser, async () => {
+  const browser = await chromium.launch();
+  const context = await browser.newContext();
+  const pages = [await context.newPage(), await context.newPage(), await context.newPage()];
+  for (const page of pages) await page.goto(url);
+  for (const page of pages) {
+    await page.click("button");
+    await page.click("h1");
+  }
+  for (const page of pages) {
+    const frame = await page.evaluate<number>(FRAME_MS);
+    assert.ok(frame < 200, `a frame took ${frame} ms`);
   }
   await browser.close();
 });
