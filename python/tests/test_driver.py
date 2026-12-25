@@ -8,7 +8,7 @@ import pytest
 
 import stophwright
 from stophwright.async_api import async_playwright
-from stophwright.sync_api import Page, Route, sync_playwright
+from stophwright.sync_api import Error, Page, Route, sync_playwright
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -244,3 +244,20 @@ def test_both_packages_ship_the_same_driver() -> None:
     assert {file.name: file.read_bytes() for file in ours.iterdir()} == {
         file.name: file.read_bytes() for file in theirs.iterdir()
     }
+
+
+def test_a_page_closed_while_its_mouse_moves_leaves_the_others_working(site: str) -> None:
+    async def title_after_closing() -> str:
+        async with async_playwright() as p:
+            context = await (await p.chromium.launch()).new_context()
+            closing, page = await context.new_page(), await context.new_page()
+            await page.goto(site)
+            moving = asyncio.ensure_future(closing.mouse.move(1200, 700))
+            await asyncio.sleep(0.05)
+            await closing.close()
+            with pytest.raises(Error, match="closed"):
+                await moving
+            await page.click("button")
+            return await page.title()
+
+    assert asyncio.run(title_after_closing()) == "Clicked"

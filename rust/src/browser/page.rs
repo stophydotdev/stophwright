@@ -5,12 +5,14 @@ mod act;
 mod lifecycle;
 mod typing;
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::browser::caps::too_large;
 use crate::browser::emulate::Watching;
+use crate::browser::input::Point;
 use crate::browser::page::lifecycle::Closes;
 use crate::browser::{Browser, navigate, tab};
 use crate::cdp::read::{self, SIZE};
@@ -39,6 +41,7 @@ pub struct Page<'a> {
     /// The response of the last [`Page::goto`], for the first [`Page::challenge`] after it.
     response: Option<Value>,
     refusals: Refusals,
+    mouse: Cell<Point>,
 }
 
 /// What a server answered a [`Page::goto`] with.

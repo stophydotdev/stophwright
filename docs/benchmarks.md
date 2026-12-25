@@ -62,6 +62,7 @@ Times that half, 95% and 99% of the calls stay under:
 | Run a script | 0.22 / 0.86 / 1.29 | 1.7 / 2.5 / 4.5 | 2.0 / 3.2 / 5.9 | 1.7 / 3.0 / 4.9 |
 | Read an element's text | 0.21 / 0.70 / 1.06 | 2.3 / 3.7 / 8.2 | 2.4 / 4.4 / 7.3 | 2.3 / 4.2 / 7.1 |
 
+- The clicks are from before stophwright moved the mouse as a person does. They compare with `input="fast"` now, and a click takes longer by default.
 - Rust clicks an element where it stands. Playwright and Patchright first wait until it stops moving, which is most of their time.
 - Rust reads the text with a script, as it has no locators.
 

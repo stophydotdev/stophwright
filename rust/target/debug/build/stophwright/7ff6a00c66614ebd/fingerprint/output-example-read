@@ -1,0 +1,1 @@
+{"$message_type":"unused_extern","lint_level":"force-warn","unused_extern_names":["adblock","base64","chacha20poly1305","getrandom","percent_encoding","r2d2","rustix","rustls","rustls_platform_verifier","serde","serde_json","tokio","tungstenite","ureq"]}

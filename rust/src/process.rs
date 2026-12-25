@@ -144,7 +144,10 @@ impl Drop for Browser {
 /// The profile is made last, once nothing else can fail before the spawn.
 pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, String> {
     let chrome = options.launch.browser().map_err(|error| error.message)?;
-    let stock = Stock::of(&chrome, options.block.clone());
+    let stock = Stock {
+        input: options.launch.input,
+        ..Stock::of(&chrome, options.block.clone())
+    };
     let login = options.proxy.as_ref().filter(|proxy| proxy.login.is_some());
     let relay = login
         .map(|proxy| Local::start(Some(proxy), Guard::default()))

@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::browser::{Context, launch, tab};
+use crate::browser::{Browser, Context, Input, Launch, launch, tab};
 use crate::cdp::Event;
 use crate::cdp::read::{READ_WORLD, world};
 use crate::error::ErrorKind;
@@ -107,7 +107,43 @@ fn a_click_moves_the_mouse_there_first() {
     ))
     .unwrap();
     page.click("button").unwrap();
-    assert_eq!(page.title().unwrap(), "mousemove,mousedown,mouseup,click,");
+    let seen = page.title().unwrap();
+    let after = seen.trim_start_matches("mousemove,");
+    assert!(after.len() < seen.len(), "{seen}");
+    assert_eq!(after, "mousedown,mouseup,click,");
+}
+
+#[test]
+fn the_mouse_and_keys_act_as_a_hand_does_unless_asked_to_be_fast() {
+    let site = testing::data_url(
+        "<input><button style='position:absolute;left:900px;top:600px'>x</button><script>\
+         let moves = 0, down; const shortest = { p: Infinity, k: Infinity }; onpointermove = () => { moves++; }; \
+         onpointerdown = onkeydown = event => { down = event.timeStamp; }; \
+         onpointerup = onkeyup = event => { const of = event.type[0]; \
+         shortest[of] = Math.min(shortest[of], event.timeStamp - down); };</script>",
+    );
+    for input in [Input::Human, Input::Fast] {
+        let browser = Browser::launch(&Launch {
+            input,
+            ..Launch::default()
+        });
+        let browser = browser.unwrap();
+        let mut page = browser.new_page().unwrap();
+        page.goto(&site).unwrap();
+        page.click("input").unwrap();
+        for _ in 0..5 {
+            page.press("a").unwrap();
+        }
+        page.click("button").unwrap();
+        let human = input == Input::Human;
+        let seen = page.evaluate("[shortest.p >= 38, shortest.k >= 38, moves > 5]");
+        assert_eq!(seen.unwrap(), json!([human, human, human]), "{input:?}");
+        assert_eq!(
+            page.evaluate("document.querySelector('input').value")
+                .unwrap(),
+            "aaaaa"
+        );
+    }
 }
 
 #[test]

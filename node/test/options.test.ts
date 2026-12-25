@@ -63,6 +63,14 @@ it("the caller's launch options stay and their switches come last", () => {
   }
 });
 
+it("input is human or fast and playwright never sees it", () => {
+  assert(launchOptions({}).args.includes("--stophwright=human"));
+  const fast = launchOptions({ input: "fast" });
+  assert(fast.args.includes("--stophwright=fast"));
+  assert.equal("input" in fast, false);
+  assert.throws(() => launchOptions({ input: "quick" as "fast" }), /"human" or "fast"/u);
+});
+
 it("only a context with no size of its own uses the real window", () => {
   assert.deepEqual(contextOptions({ locale: "de-DE" }), { locale: "de-DE", viewport: null });
   assert.deepEqual(contextOptions({ recordVideo: { dir: "/films" } }).recordVideo, {
