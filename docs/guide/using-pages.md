@@ -43,28 +43,6 @@ Two things differ in Rust:
 - `click` acts on the element where it stands. Call `wait_for` first if the page is still building it. Playwright waits until the element stops moving.
 - To pause, call `page.wait(time)`, not `thread::sleep`. What the page starts waits until you call this library.
 
-## Choose how the mouse and keys act
-
-By default the mouse moves along a bent path, and each key and button stays down for 40 to 60 ms, as a person's does. Where nothing looks for bots, `fast` leaves that out:
-
-```python
-p.chromium.launch(input="fast")
-```
-
-```js
-await chromium.launch({ input: "fast" });
-```
-
-```rust,no_run
-use stophwright::{Input, Launch};
-
-let launch = Launch { input: Input::Fast, ..Launch::default() };
-```
-
-- Only `press`, `press_sequentially` and `keyboard.type` hold each key. `fill`, and `type_text` in Rust, put the whole text in at once either way.
-- A move of 100 pixels or less gets no path, so you can draw your own with small steps.
-- A browser you join with `connect_over_cdp()` or `connectOverCDP()` gets Playwright's plain input. `Browser::connect` in Rust is always human.
-
 ## Take a screenshot
 
 Of the whole page, not only the part in the window:

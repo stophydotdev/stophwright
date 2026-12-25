@@ -2,21 +2,7 @@ import process from "node:process";
 
 import type { BrowserContextOptions, LaunchOptions } from "playwright-core";
 
-import {
-  BRAND_KEYS,
-  INPUTS,
-  type Input,
-  OBSERVABLE,
-  switches,
-  WEBRTC_POLICY,
-  WEBRTC_PROXY_ONLY,
-} from "./switches.ts";
-
-/** What stophwright adds to Playwright's launch options. */
-export interface InputOptions {
-  /** `fast` skips the mouse's path and the time a hand holds a key. `human` by default. */
-  input?: Input | undefined;
-}
+import { BRAND_KEYS, OBSERVABLE, switches, WEBRTC_POLICY, WEBRTC_PROXY_ONLY } from "./switches.ts";
 
 export type Ready = Pick<LaunchOptions, "channel"> &
   Required<Pick<LaunchOptions, "args" | "ignoreDefaultArgs" | "chromiumSandbox">>;
@@ -31,14 +17,11 @@ const CHANNELS = ["chrome", "chromium"];
  * The caller's `args` come last, as Chromium lets the last of two switches win. Playwright leaves
  * out an ignored switch even where the caller gives it, so those are not ignored.
  */
-export function launchOptions<Given extends LaunchOptions>(
-  given: Given & InputOptions,
-): Omit<Given, "input"> & Ready {
-  const { channel, input = "human", ...rest } = given;
+export function launchOptions<Given extends LaunchOptions>(given: Given): Given & Ready {
+  const { channel, ...rest } = given;
   if (channel && !CHANNELS.some((name) => channel.startsWith(name))) {
     throw refusal(`channel "${channel}"`);
   }
-  checkInput(input);
   const headless = given.headless !== false;
   const ignored: LaunchOptions["ignoreDefaultArgs"] = given.ignoreDefaultArgs;
   const own = given.args ?? [];
@@ -46,7 +29,7 @@ export function launchOptions<Given extends LaunchOptions>(
   return {
     ...(rest as Given),
     ...browser(given),
-    args: [...switches({ headless, input }), ...(chosen ? [] : WEBRTC_PROXY_ONLY), ...own],
+    args: [...switches({ headless }), ...(chosen ? [] : WEBRTC_PROXY_ONLY), ...own],
     ignoreDefaultArgs: ignored === true || [
       ...OBSERVABLE.filter((name) => !own.includes(name)),
       ...(ignored || []),
@@ -69,11 +52,6 @@ export function contextOptions<Given extends BrowserContextOptions>(given: Given
     viewport: null,
     ...(recordVideo && { recordVideo: { size: VIDEO_SIZE, ...recordVideo } }),
   };
-}
-
-function checkInput(input: Input): void {
-  if (INPUTS.includes(input)) return;
-  throw new Error(`input is "${input}", but it can only be "human" or "fast".`);
 }
 
 export const refusal = (name: string): Error =>

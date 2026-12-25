@@ -53,15 +53,6 @@ def test_without_a_browser_of_their_own_the_caller_gets_all_of_chromium() -> Non
         launch_options({"channel": "moz-firefox"})
 
 
-def test_input_is_human_or_fast_and_playwright_never_sees_it() -> None:
-    for given, used in (({}, "human"), ({"input": "fast"}, "fast")):
-        ready = launch_options(given)
-        assert f"--stophwright={used}" in cast("list[str]", ready["args"])
-        assert "input" not in ready
-    with pytest.raises(Error, match="'human' or 'fast'"):
-        launch_options({"input": "quick"})
-
-
 def test_only_a_context_with_no_size_of_its_own_uses_the_real_window() -> None:
     assert context_options({"locale": "de-DE"}) == {"locale": "de-DE", "no_viewport": True}
     films = {"record_video_dir": "/films"}

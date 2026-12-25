@@ -66,11 +66,8 @@ Windows counts an unseen border of 8 pixels at the sides and the bottom.
 SCREEN = "--screen-info={0,0 1920x1080 workAreaBottom=48}"
 """A common desktop screen with a taskbar. Headless Chromium's own is 800 by 600."""
 
-FILTERED = "--stophwright="
-"""Asks the filter in ``driver/`` to take this browser, with the input it is to use after the sign.
-
-The filter removes the switch before the start.
-"""
+FILTERED = "--stophwright"
+"""Asks the filter in ``driver/`` to take this browser. It removes the switch before the start."""
 
 NOT_AUTOMATED = "--disable-blink-features=AutomationControlled"
 """Leaves ``navigator.webdriver`` false, as in a browser that a person started."""
@@ -84,11 +81,11 @@ is for ``chrome-headless-shell``, which takes no notice of the first.
 """
 
 
-def switches(*, headless: bool, human: bool) -> list[str]:
+def switches(*, headless: bool) -> list[str]:
     """Return the switches to add to one launch."""
     features = [*FEATURES_OFF, *(UNSEEN_TOOLBAR if headless else ())]
     return [
-        f"{FILTERED}{'human' if human else 'fast'}",
+        FILTERED,
         NOT_AUTOMATED,
         f"--disable-features={','.join(features)}",
         WINDOW,

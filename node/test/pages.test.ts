@@ -130,28 +130,6 @@ it("every page of a context draws at full speed after clicks", needsBrowser, asy
   await browser.close();
 });
 
-const HAND = `<button style="position:absolute;left:900px;top:600px">x</button><input><script>
-  let moves = 0, down, held = Infinity;
-  onpointermove = () => { moves++; };
-  onpointerdown = ({ timeStamp }) => { down = timeStamp; };
-  onpointerup = ({ timeStamp }) => { held = Math.min(held, timeStamp - down); };
-</script>`;
-
-it("the mouse and keys act as a hand does unless asked to be fast", needsBrowser, async () => {
-  for (const input of ["human", "fast"] as const) {
-    const browser = await chromium.launch({ input });
-    const page = await browser.newPage();
-    await page.setContent(HAND);
-    await page.click("button");
-    await page.locator("input").pressSequentially("Hello");
-    assert.equal(await page.inputValue("input"), "Hello");
-    await page.click("button");
-    const seen = await page.evaluate("[held >= 38, moves > 5]");
-    assert.deepEqual(seen, input === "human" ? [true, true] : [false, false]);
-    await browser.close();
-  }
-});
-
 it("popups and floods are stopped", needsBrowser, async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();

@@ -1,13 +1,11 @@
 //! Opening a page and closing it: its tab, its context when it made one, and the setup that
 //! goes to the tab in one round trip.
 
-use std::cell::Cell;
-
 use super::Page;
 use crate::browser::blank::Ready;
 use crate::browser::context::{self, BrowserContext};
 use crate::browser::emulate::{self, Emulation};
-use crate::browser::{Browser, input, tab};
+use crate::browser::{Browser, tab};
 use crate::cdp::Connection;
 use crate::error::Result;
 use crate::net::proxy::guard::Refusals;
@@ -75,7 +73,6 @@ impl<'a> Page<'a> {
             watching: None,
             response: None,
             refusals: Refusals::default(),
-            mouse: Cell::new(input::entry()),
         }
     }
 }

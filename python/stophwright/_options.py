@@ -20,9 +20,6 @@ EMULATION = ("viewport", "no_viewport", "screen", "device_scale_factor", "is_mob
 VIDEO_SIZE = {"width": 800, "height": 450}
 """The size of Playwright's videos, which a page with no viewport would change."""
 
-INPUTS = ("human", "fast")
-"""How the mouse and the keys act: as a hand does, or as fast as the browser takes them."""
-
 CHANNELS = ("chrome", "chromium")
 """How the names of the channels start that are a Chromium."""
 
@@ -36,20 +33,16 @@ def launch_options(options: Mapping[str, object]) -> Options:
     channel = cast("str | None", options.get("channel"))
     if channel is not None and not channel.startswith(CHANNELS):
         refuse(f"channel {channel!r}")
-    given_input = options.get("input", "human")
-    if given_input not in INPUTS:
-        message = f"input is {given_input!r}, but it can only be 'human' or 'fast'."
-        raise Error(message)
     headless = options.get("headless") is not False
     ignored = options.get("ignore_default_args")
     sandbox = options.get("chromium_sandbox")
     given = cast("list[str]", options.get("args") or [])
     chosen = ignored is True or any(arg.startswith(_switches.WEBRTC_POLICY) for arg in given)
     return {
-        **{name: value for name, value in options.items() if name != "input"},
+        **options,
         **_chromium(options),
         "args": [
-            *_switches.switches(headless=headless, human=given_input == "human"),
+            *_switches.switches(headless=headless),
             *([] if chosen else _switches.WEBRTC_PROXY_ONLY),
             *given,
         ],

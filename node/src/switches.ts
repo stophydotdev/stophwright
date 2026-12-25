@@ -61,16 +61,8 @@ const WINDOW = `--window-size=${process.platform === "win32" ? "1296,815" : "128
 /** A common desktop screen with a taskbar. Headless Chromium's own is 800 by 600. */
 const SCREEN = "--screen-info={0,0 1920x1080 workAreaBottom=48}";
 
-/**
- * How the mouse and the keys act: `human` moves and holds as a hand does, and `fast` goes as fast as
- * the browser takes it.
- */
-export type Input = "human" | "fast";
-
-export const INPUTS: readonly Input[] = ["human", "fast"];
-
 /** Asks the filter in `driver/` to take this browser. It removes the switch before the start. */
-const filtered = (input: Input): string => `--stophwright=${input}`;
+const FILTERED = "--stophwright";
 
 /** Leaves `navigator.webdriver` false, as in a browser that a person started. */
 const NOT_AUTOMATED = "--disable-blink-features=AutomationControlled";
@@ -87,8 +79,8 @@ export const WEBRTC_PROXY_ONLY: readonly string[] = [
   "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 ];
 
-export function switches({ headless, input }: { headless: boolean; input: Input }): string[] {
+export function switches({ headless }: { headless: boolean }): string[] {
   const features = headless ? [...FEATURES_OFF, ...UNSEEN_TOOLBAR] : FEATURES_OFF;
   const window = headless ? [WINDOW, SCREEN] : [WINDOW];
-  return [filtered(input), NOT_AUTOMATED, `--disable-features=${features.join(",")}`, ...window];
+  return [FILTERED, NOT_AUTOMATED, `--disable-features=${features.join(",")}`, ...window];
 }

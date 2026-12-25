@@ -5,7 +5,6 @@ const { EventEmitter } = require("node:events");
 const { join } = require("node:path");
 
 const { Disguise, hideHeadless } = require("./disguise.cjs");
-const { Input } = require("./input.cjs");
 const { Runtime } = require("./runtime.cjs");
 const { patchScripts } = require("./scripts.cjs");
 const { takeOpening, Windows } = require("./window.cjs");
@@ -24,7 +23,7 @@ const capture = { on: false };
 /** The DevTools pipe between Playwright's driver and one browser. What it does not know, it
  * passes on unchanged. */
 class Pipe {
-  constructor(commands, events, { identity, input, opening }) {
+  constructor(commands, events, { identity, opening }) {
     this.lastId = FIRST_OWN_ID;
     this.replies = new Map();
     this.ownReplies = new Map();
@@ -35,7 +34,6 @@ class Pipe {
     this.runtime = new Runtime(this, capture);
     this.disguise = new Disguise(this, identity);
     this.windows = new Windows(this, opening);
-    this.input = input === FAST ? undefined : new Input(this);
     commands.write = (text) => {
       if (text !== "\0") this.receiveCommand(text);
       return true;
@@ -57,7 +55,6 @@ class Pipe {
     });
     events.on("error", (error) => this.toDriver.emit("error", error));
     events.on("close", () => {
-      this.input?.close();
       pipes.delete(this);
       this.toDriver.emit("close");
     });
@@ -68,7 +65,6 @@ class Pipe {
     const command = this.disguise.fill(name, patchScripts(name, text));
     this.disguise.remember(name, command);
     if (this.windows.handlesCommand(name, command)) return;
-    if (this.input?.handlesCommand(name, command)) return;
     if (this.disguise.handlesCommand(name, command)) return;
     if (!this.runtime.handlesCommand(name, command)) this.write(command);
   }
@@ -117,29 +113,25 @@ class Pipe {
 
   /** Chromium leaves some commands of a closed session unanswered. */
   forgetReplies(sessionId) {
-    this.input?.forget(sessionId);
     for (const [id, own] of this.ownReplies) {
       if (own.sessionId === sessionId) this.ownReplies.delete(id);
     }
   }
 }
 
-/** Marks a browser that stophwright starts, and says how its input acts. The browser itself never
- * gets this switch. */
-const MARK = /^--stophwright=(?<input>\w+)$/u;
-const FAST = "fast";
+/** Marks a browser that stophwright starts. The browser itself never gets this switch. */
+const MARK = "--stophwright";
 
 function takeMark(args) {
-  const at = args.findIndex((arg) => MARK.test(arg));
-  return at === -1 ? undefined : MARK.exec(args.splice(at, 1)[0]).groups;
+  const at = args.indexOf(MARK);
+  if (at !== -1) args.splice(at, 1);
+  return at !== -1;
 }
 
 /** Changes the switches of a browser that stophwright starts, and returns what its `Pipe` needs. */
 function prepare({ args = [], file }, browsers) {
-  const mark = takeMark(args);
-  if (!mark) return;
-  const identity = hideHeadless(file, args, browsers);
-  const ready = { ...mark, identity, opening: takeOpening(args) };
+  if (!takeMark(args)) return;
+  const ready = { identity: hideHeadless(file, args, browsers), opening: takeOpening(args) };
   return args.includes("--remote-debugging-pipe") ? ready : undefined;
 }
 

@@ -1,12 +1,10 @@
 //! Acting on a page as a person does, and waiting for what comes of it.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use super::Page;
-use crate::browser::Input;
-use crate::browser::input::{self, Point};
 use crate::cdp::keys;
 use crate::cdp::read::moved_on;
 use crate::error::{Error, ErrorKind, Result};
@@ -45,48 +43,18 @@ impl Page<'_> {
                 format!("{selector} matches nothing"),
             ));
         };
-        self.move_mouse((x, y))?;
         let mut connection = self.browser.connection.clone();
-        let session = Some(self.attached.session.as_str());
-        let mut button = |kind: &str| {
-            let event = json!({"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1});
-            connection
-                .call("Input.dispatchMouseEvent", event, session)
-                .map(drop)
-        };
-        button("mousePressed")?;
-        self.hold()?;
-        button("mouseReleased")
-    }
-
-    fn move_mouse(&self, to: Point) -> Result<()> {
-        let mut connection = self.browser.connection.clone();
-        let session = Some(self.attached.session.as_str());
-        let moved = |(x, y): Point| json!({"type": "mouseMoved", "x": x, "y": y, "button": "none"});
-        let from = self.mouse.replace(to);
-        let path = self.is_human().then(|| input::path(from, to));
-        let mut time = Instant::now();
-        for point in path.into_iter().flatten() {
-            connection.send("Input.dispatchMouseEvent", moved(point), session)?;
-            time += input::step();
-            let left = time.saturating_duration_since(Instant::now());
-            connection.read_until(left, "moving the mouse", || false)?;
+        for (kind, button, clicks) in [
+            ("mouseMoved", "none", 0),
+            ("mousePressed", "left", 1),
+            ("mouseReleased", "left", 1),
+        ] {
+            let event =
+                json!({"type": kind, "x": x, "y": y, "button": button, "clickCount": clicks});
+            let session = Some(self.attached.session.as_str());
+            connection.call("Input.dispatchMouseEvent", event, session)?;
         }
-        connection.call("Input.dispatchMouseEvent", moved(to), session)?;
         Ok(())
-    }
-
-    /// Waits as long as a hand keeps a key or a button down.
-    fn hold(&self) -> Result<()> {
-        if !self.is_human() {
-            return Ok(());
-        }
-        let mut connection = self.browser.connection.clone();
-        connection.read_until(input::hold(), "holding", || false)
-    }
-
-    fn is_human(&self) -> bool {
-        self.browser.stock.input == Input::Human
     }
 
     /// Presses a key, with any modifiers before it, such as `Enter` or `Control+a`.
@@ -96,14 +64,7 @@ impl Page<'_> {
     pub fn press(&self, keys: &str) -> Result<()> {
         self.doing(format!("pressing {keys}"));
         let mut connection = self.browser.connection.clone();
-        let session = Some(self.attached.session.as_str());
-        let mut down = keys::press(keys)?;
-        let up = down.split_off(down.len() / 2);
-        let pressed = connection
-            .pipeline(down, session)
-            .and_then(|()| self.hold());
-        let let_go = connection.pipeline(up, session);
-        pressed.and(let_go)
+        connection.pipeline(keys::press(keys)?, Some(&self.attached.session))
     }
 
     /// Turns the mouse wheel in the middle of the viewport by `pixels`, down when positive, in
@@ -116,15 +77,15 @@ impl Page<'_> {
         self.doing("scrolling");
         let middle = self.look("[innerWidth / 2, innerHeight / 2]")?;
         let at = |index: usize| middle.get(index).and_then(Value::as_f64).unwrap_or(1.0);
-        let (x, y) = (at(0).round(), at(1).round());
-        self.move_mouse((x, y))?;
         let mut connection = self.browser.connection.clone();
         let session = Some(self.attached.session.as_str());
+        let (x, y) = (at(0).round(), at(1).round());
         let mut mouse = |event: Value| {
             connection
                 .call("Input.dispatchMouseEvent", event, session)
                 .map(drop)
         };
+        mouse(json!({"type": "mouseMoved", "x": x, "y": y, "button": "none"}))?;
         for notch in notches(pixels) {
             mouse(json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": notch}))?;
         }

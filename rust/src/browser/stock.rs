@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::browser::Input;
 use crate::browser::workers::Workers;
 use crate::net::block::Blocker;
 pub(crate) use agent::Agent;
@@ -19,7 +18,6 @@ pub(crate) use agent::Agent;
 pub(crate) struct Stock {
     pub(crate) agent: Option<Arc<Agent>>,
     pub(crate) blocker: Option<Arc<Blocker>>,
-    pub(crate) input: Input,
     /// `None` for a browser another process may own, whose shared workers are left alone.
     pub(crate) workers: Option<Arc<Workers>>,
 }
@@ -32,7 +30,6 @@ impl Stock {
         Self {
             agent: version.map(|version| Arc::new(Agent::of(&version))),
             blocker,
-            input: Input::default(),
             workers: None,
         }
     }

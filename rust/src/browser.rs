@@ -8,7 +8,6 @@ pub(crate) mod context;
 mod cookies;
 pub(crate) mod emulate;
 pub(crate) mod identity;
-mod input;
 mod launch;
 pub(crate) mod navigate;
 mod page;
@@ -26,7 +25,6 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::process;
 pub use caps::Caps;
 pub use context::{BrowserContext, Context};
-pub use input::Input;
 pub use launch::Launch;
 pub use page::{Page, Response};
 
@@ -78,8 +76,7 @@ impl Browser {
     }
 
     /// Controls a browser that already runs, at its DevTools address, as [`Browser::cdp_url`] gives
-    /// it. Its shared workers show the browser's own language and time zone, not their context's. Its input is
-    /// [`Input::Human`].
+    /// it. Its shared workers show the browser's own language and time zone, not their context's.
     ///
     /// A `wss://` address needs a certificate the OS trusts. Plain `ws://` is for this machine or a
     /// private network: anyone on the way can take over the browser.

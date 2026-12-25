@@ -4,7 +4,6 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::browser::Input;
 use crate::error::{Error, ErrorKind, Result};
 use crate::net::block::{self, Blocked};
 use crate::net::proxy::{self, Upstream};
@@ -36,8 +35,6 @@ pub struct Launch {
     /// How much memory one renderer may hold while a read runs. A renderer past it is killed
     /// and the read fails.
     pub memory: Option<u64>,
-    /// How the mouse and the keys act: like a hand unless this is [`Input::Fast`].
-    pub input: Input,
     /// More Chromium switches, such as `--renderer-process-limit=4`, after this crate's own.
     pub args: Vec<String>,
 }
@@ -52,7 +49,6 @@ impl fmt::Debug for Launch {
             .field("profile", &self.profile)
             .field("block", &self.block)
             .field("memory", &self.memory)
-            .field("input", &self.input)
             .field("args", &self.args)
             .finish_non_exhaustive()
     }
