@@ -2,7 +2,6 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-use super::endpoint::endpoint_from;
 use super::{Options, arguments, start};
 use crate::browser::identity::WEBRTC_PROXY_ONLY;
 use crate::net::proxy::Upstream;
@@ -11,23 +10,11 @@ use crate::testing::proxies::{Origin, PASSWORD, Proxy, USER};
 use crate::{Browser, Launch};
 
 #[test]
-fn endpoint_needs_a_port_and_a_browser_path() {
-    let browser = endpoint_from("9222\n/devtools/browser/abc\n");
-    assert_eq!(
-        browser.as_deref(),
-        Some("ws://127.0.0.1:9222/devtools/browser/abc")
-    );
-    for text in ["9222\n", "x\n/devtools/browser/abc", "9222\n/json/version"] {
-        assert_eq!(endpoint_from(text), None, "{text}");
-    }
-}
-
-#[test]
 fn a_launch_names_its_profile_window_and_proxy_and_keeps_the_login_off_the_command_line() {
     let proxy = Upstream::parse("http://user:pass@127.0.0.1:8080").unwrap();
     let switches = arguments(Path::new("/tmp/profile"), Some(&proxy));
     for expected in [
-        "--remote-debugging-port=0",
+        "--remote-debugging-pipe",
         "--user-data-dir=/tmp/profile",
         "--headless",
         "--proxy-server=http://127.0.0.1:8080",
@@ -79,7 +66,7 @@ fn a_noisy_browser_neither_blocks_nor_fills_a_file() {
         for arg; do case $arg in --user-data-dir=*) dir=${arg#*=};; esac; done\n\
         printf '%s\\n' \"$@\" > \"$dir/switches\"\n\
         seq 1 1000 >&2\n\
-        printf '9222\\n/devtools/browser/x\\n' > \"$dir/DevToolsActivePort\"\n\
+        printf '{\"id\":1,\"result\":{}}\\0' >&4\n\
         yes noise | head -c 4000000 >&2\n\
         touch \"$dir/written\"\n\
         exec sleep 60\n";
