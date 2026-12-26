@@ -15,7 +15,6 @@ use crate::{home, poll};
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 const RECHECK: Duration = Duration::from_millis(2);
 const SMALLEST_BROWSER: u64 = 50_000_000;
-const STOPHIUM: &str = "Stophium";
 
 /// The brand a page sees, or `Stophium`, and a version such as `159.0.8154.112`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +91,8 @@ fn answer(chrome: &Path) -> Option<String> {
     output.read_to_string(&mut said).ok()?;
     Some(said)
 }
+
+const STOPHIUM: &str = "Stophium";
 
 impl Version {
     /// Stophium names itself as Google Chrome and hides that it is headless, in every target.
