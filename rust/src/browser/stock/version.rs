@@ -17,7 +17,7 @@ const RECHECK: Duration = Duration::from_millis(2);
 const SMALLEST_BROWSER: u64 = 50_000_000;
 const STOPHIUM: &str = "Stophium";
 
-/// The brand a page sees, and a version such as `159.0.8154.112`.
+/// The brand a page sees, or `Stophium`, and a version such as `159.0.8154.112`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Version {
     pub(super) brand: &'static str,
