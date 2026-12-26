@@ -184,23 +184,28 @@ def test_a_listener_never_hears_playwrights_own_messages(noisy: Page) -> None:
     assert heard == ["two"]
 
 
+def _wait_until_quiet(page: Page) -> None:
+    """Return after the timer of ``NOISY`` ran, however slow the machine: it was set first."""
+    page.evaluate("new Promise((done) => setTimeout(done, 100))")
+
+
 def test_a_listener_does_not_hide_messages_from_before(noisy: Page) -> None:
     heard: list[str] = []
-    noisy.wait_for_timeout(300)
+    _wait_until_quiet(noisy)
     noisy.on("console", lambda message: heard.append(message.text))
     assert noisy.console_messages()[0].text == "early"
     assert heard == []
 
 
 def test_messages_and_errors_from_before_anyone_listened_can_be_read(noisy: Page) -> None:
-    noisy.wait_for_timeout(300)
+    _wait_until_quiet(noisy)
     texts = [message.text for message in noisy.console_messages()]
     assert (texts[0], texts[-1]) == ("early", "late")
     assert [error.message for error in noisy.page_errors()] == ["broken"]
 
 
 def test_errors_from_before_a_console_listener_can_still_be_read(noisy: Page) -> None:
-    noisy.wait_for_timeout(300)
+    _wait_until_quiet(noisy)
     noisy.on("console", lambda _message: None)
     assert [error.message for error in noisy.page_errors()] == ["broken"]
 
@@ -213,7 +218,7 @@ def _wait_for(page: Page, heard: list[str], count: int) -> None:
 
 
 def test_an_error_listener_hears_a_page_that_loads_right_after(noisy: Page) -> None:
-    noisy.wait_for_timeout(300)
+    _wait_until_quiet(noisy)
     heard: list[str] = []
     noisy.on("pageerror", lambda error: heard.append(error.message))
     noisy.reload()
@@ -222,7 +227,7 @@ def test_an_error_listener_hears_a_page_that_loads_right_after(noisy: Page) -> N
 
 
 def test_a_console_listener_hears_a_page_that_loads_right_after(noisy: Page) -> None:
-    noisy.wait_for_timeout(300)
+    _wait_until_quiet(noisy)
     heard: list[str] = []
     noisy.on("console", lambda message: heard.append(message.text))
     noisy.reload()
