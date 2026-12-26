@@ -69,4 +69,6 @@ fn screenshot(pool: &Pool) -> Result<Vec<u8>, Error> {
 
 The Rust bytes are a PNG. `page.screenshot()` takes only the window.
 
+A picture is as wide as the page: 1920 pixels headless. In Python and Node.js, set `viewport` for another size, such as Playwright's 1280 by 720.
+
 A pool blocks images, fonts and media by default. For a screenshot that shows them, make the pool with `block_heavy: false`.

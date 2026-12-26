@@ -76,6 +76,7 @@ Times that half, 95% and 99% of the calls stay under:
 
 - **Machine:** a cloud server with 4 cores of an Intel Xeon at 2.1 GHz, 16 GB and no graphics card, with nothing else heavy running on it.
 - **Pages:** served from the same machine, so no network and no real website.
+- **Page size:** the default of that version, 1280 by 720 for Python and Node.js. Headless it is 1920 by 945 now, which took about 2% more browser CPU and 8% more memory in a later test.
 - **Rounds:** six, with the libraries taking turns: 18 launches, 252 loads one at a time, 504 loads at 8 at once and 840 calls for each library.
 - **Memory** is PSS, which counts shared memory once.
 - **Versions:** Playwright 1.65.2, Patchright 1.64.4 on PyPI and 1.65.2 on npm. The sandbox was off for all.

@@ -5,25 +5,31 @@ const HEADLESS = /^--headless(?:=|$)/u;
 const SIZE = /^--window-size=(?<width>\d+),(?<height>\d+)$/u;
 const SIZED = /^--(?:window-size=|start-maximized|start-fullscreen)/u;
 
+/** Headless Chromium puts a window at 10,10, so one as large as the screen would stick out. */
+const CORNER = { left: 0, top: 0 };
+const IN_CORNER = `--window-position=${CORNER.left},${CORNER.top}`;
+
 /**
  * Takes the window's size out of the switches of a headless browser about to start, and returns it
- * for `Windows`. Chromium would give that size to every popup, whatever the page asked for. A browser
- * that opens a window by itself keeps the switch, and so does one the caller gave a size too.
+ * and its place for `Windows`. Chromium would give that size to every popup, whatever the page asked
+ * for. A browser that opens a window by itself keeps the switch, and so does one the caller gave a
+ * size too.
  */
-function takeSize(args) {
+function takeBounds(args) {
   const [own, ...others] = args.filter((arg) => SIZED.test(arg));
   const size = SIZE.exec(own ?? "")?.groups;
-  const opensNone = args.includes("--no-startup-window") && args.some((arg) => HEADLESS.test(arg));
-  if (!(size && opensNone) || others.length > 0) return;
-  args.splice(args.indexOf(own), 1);
-  return { width: Number(size.width), height: Number(size.height) };
+  if (!(size && args.some((arg) => HEADLESS.test(arg))) || others.length > 0) return;
+  const at = args.indexOf(own);
+  const opensNone = args.includes("--no-startup-window");
+  args.splice(at, 1, ...(opensNone ? [] : [own, IN_CORNER]));
+  if (opensNone) return { ...CORNER, width: Number(size.width), height: Number(size.height) };
 }
 
-/** Opens the windows of the script's pages at `size`, or as the browser does when it has none. */
+/** Opens the windows of the script's pages at `bounds`, or as the browser does when it has none. */
 class Windows {
-  constructor(pipe, size) {
+  constructor(pipe, bounds) {
     this.pipe = pipe;
-    this.opening = size;
+    this.opening = bounds;
   }
 
   /** A page that joins an open window as its next tab cannot have a size, so Chromium refuses it
@@ -39,4 +45,4 @@ class Windows {
   }
 }
 
-module.exports = { takeSize, Windows };
+module.exports = { takeBounds, Windows };
