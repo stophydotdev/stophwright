@@ -137,9 +137,10 @@ mod tests {
             ("Stophium 159.0.8154.112 \n", "Stophium"),
         ] {
             let full = "159.0.8154.112".to_owned();
-            assert_eq!(parsed(said), Some(Version { brand, full }), "{said}");
+            let version = Version { brand, full };
+            assert_eq!(version.hides_itself(), brand == "Stophium");
+            assert_eq!(parsed(said), Some(version), "{said}");
         }
-        assert!(parsed("Stophium 159.0.8154.112").unwrap().hides_itself());
         assert_eq!(parsed("Mozilla Firefox 150.0"), None);
         assert_eq!(of("/bin/false".as_ref()), None);
     }
