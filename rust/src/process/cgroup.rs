@@ -13,15 +13,8 @@ use super::{POLL, SHUTDOWN_GRACE, members};
 use crate::browser::identity::random_seed;
 use crate::poll;
 
-/// Every process of a browser: those its `cgroup` lists or, without one that answers, those of its
-/// process group, which takes a look at every process on the machine.
-pub(crate) fn processes_of(group: i32, cgroup: Option<&Path>) -> Vec<i32> {
-    let listed = cgroup.and_then(listed).filter(|pids| !pids.is_empty());
-    listed.unwrap_or_else(|| members(group).collect())
-}
-
 /// `None` when the cgroup cannot be read, as once it is gone.
-fn listed(cgroup: &Path) -> Option<Vec<i32>> {
+pub(super) fn listed(cgroup: &Path) -> Option<Vec<i32>> {
     let pids = fs::read_to_string(cgroup.join("cgroup.procs")).ok()?;
     Some(pids.lines().filter_map(|pid| pid.parse().ok()).collect())
 }
@@ -125,7 +118,8 @@ mod tests {
     use std::os::unix::process::CommandExt;
     use std::process::Command;
 
-    use super::{Cgroup, processes_of};
+    use super::Cgroup;
+    use crate::process::processes_of;
 
     #[test]
     fn a_folder_that_is_no_cgroup_is_removed_and_never_gets_a_control_file() {

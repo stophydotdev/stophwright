@@ -33,13 +33,13 @@ use crate::cdp::Connection;
 use crate::net::block::Blocker;
 use crate::net::proxy::guard::Guard;
 use crate::net::proxy::{Local, Upstream};
-pub(crate) use cgroup::{CGROUPS, Cgroup, own_cgroup, processes_of};
+pub(crate) use cgroup::{CGROUPS, Cgroup, own_cgroup};
 use endpoint::wait_for_endpoint;
 use guardian::Guardian;
 pub(crate) use owned::Started;
 pub(crate) use profile::remove_profile;
 use profile::{remove_singleton, temporary};
-pub(crate) use status::{exited, kilobytes, members, runs_with, stat, wait_for_exit};
+pub(crate) use status::{exited, kilobytes, members, processes_of, runs_with, stat, wait_for_exit};
 
 pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Each check is a file read or a signal, so checking often costs little and ends the wait sooner.
