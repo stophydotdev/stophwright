@@ -20,6 +20,7 @@ What you may notice:
 | Popups | open by themselves | need a click, as in Chrome |
 | Embedded sites | share storage across sites | have storage of their own, as in Chrome |
 | Going back | loads the page again | shows the page as you left it, as in Chrome. `go_back()` returns `None`, as there is no response, and init scripts do not run again. `args=["--disable-back-forward-cache"]` turns this off |
+| Videos | 25 pictures a second | 60, for about a fifth more CPU and a larger file. `record_video_fps=25` turns this off |
 | WebRTC | goes around a proxy and shows your own address | never does, so a page sees it gather no address. `args=["--webrtc-ip-handling-policy=default"]` turns this off |
 | `firefox`, `webkit` | start that browser | refuse, as stophwright only hides itself in a Chromium |
 

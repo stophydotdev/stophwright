@@ -68,6 +68,7 @@ it("only a context with no size of its own uses the real window", () => {
   assert.deepEqual(contextOptions({ recordVideo: { dir: "/films" } }).recordVideo, {
     dir: "/films",
     size: { width: 800, height: 450 },
+    fps: 60,
   });
   for (const sized of [
     { viewport: { width: 1, height: 1 } },
@@ -75,6 +76,21 @@ it("only a context with no size of its own uses the real window", () => {
     { viewport: null },
   ]) {
     assert.deepEqual(contextOptions(sized), sized);
+  }
+});
+
+it("a video has 60 pictures a second unless the caller chose", () => {
+  const viewport = { width: 1, height: 1 };
+  for (const [own, fps] of [
+    [{}, 60],
+    [{ fps: 25 }, 25],
+  ] as const) {
+    const recordVideo = { dir: "/films", ...own };
+    assert.equal(contextOptions({ recordVideo }).recordVideo.fps, fps);
+    assert.deepEqual(contextOptions({ viewport, recordVideo }), {
+      viewport,
+      recordVideo: { dir: "/films", fps },
+    });
   }
 });
 

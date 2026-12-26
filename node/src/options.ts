@@ -10,6 +10,9 @@ export type Ready = Pick<LaunchOptions, "channel"> &
 /** The size of Playwright's videos, which a page with no viewport would change. */
 const VIDEO_SIZE = { width: 800, height: 450 };
 
+/** As many pictures a second as a page draws. Playwright records 25. */
+const VIDEO_FPS = 60;
+
 /** How the names of the channels start that are a Chromium. */
 const CHANNELS = ["chrome", "chromium"];
 
@@ -40,17 +43,18 @@ export function launchOptions<Given extends LaunchOptions>(given: Given): Given 
 
 /**
  * Drops Playwright's default viewport, which emulates a screen smaller than the window on it. The
- * window that `launchOptions` opens has the same page area for real.
+ * window that `launchOptions` opens has the same page area for real. Videos get `VIDEO_FPS`.
  */
 export function contextOptions<Given extends BrowserContextOptions>(given: Given): Given {
   const { viewport, screen, deviceScaleFactor, isMobile } = given;
   const sized = [viewport, screen, deviceScaleFactor, isMobile].some((size) => size !== undefined);
-  if (sized) return given;
   const { recordVideo } = given;
+  const film = recordVideo && { ...recordVideo, fps: recordVideo.fps ?? VIDEO_FPS };
+  if (sized) return { ...given, ...(film && { recordVideo: film }) };
   return {
     ...given,
     viewport: null,
-    ...(recordVideo && { recordVideo: { size: VIDEO_SIZE, ...recordVideo } }),
+    ...(film && { recordVideo: { size: VIDEO_SIZE, ...film } }),
   };
 }
 
