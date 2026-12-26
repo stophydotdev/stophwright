@@ -6,6 +6,7 @@ filter in ``driver/`` and that ``firefox`` and ``webkit``, which it cannot filte
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, cast
 
 from playwright import sync_api as _playwright
@@ -18,7 +19,7 @@ from playwright.sync_api._generated import (
     PageAssertions,
 )
 
-from stophwright import _driver, _options
+from stophwright import _driver, _options, _profiles
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -31,6 +32,7 @@ __all__ += [
     "LocatorAssertions",
     "PageAssertions",
     "PlaywrightContextManager",
+    "open_profile",
 ]
 
 
@@ -90,3 +92,33 @@ class _ContextManager(PlaywrightContextManager):
 def sync_playwright() -> PlaywrightContextManager:
     """Return Playwright's own context manager, with ``chromium`` filtered."""
     return _ContextManager()
+
+
+def open_profile(
+    playwright: _playwright.Playwright,
+    folder: str | Path,
+    proxy: _playwright.ProxySettings | None = None,
+    **options: object,
+) -> _playwright.BrowserContext:
+    """Open a profile that keeps its logins, its screen, and the place of its proxy.
+
+    The first time, and when the proxy's server or user name changes, this asks GeoJS, an
+    outside service, through the proxy where it is. ``locale`` and ``timezone_id`` together skip
+    that. The options are those of ``launch_persistent_context``, and win over what this picks.
+    """
+    folder = Path(folder)
+    profile = _profiles.read(folder)
+    if proxy is not None and profile.needs_place(proxy, options):
+        request = playwright.request.new_context(proxy=proxy)
+        try:
+            answer = request.get(_profiles.GEOJS)
+            profile = profile.moved(proxy, answer.status, answer.body())
+        finally:
+            request.dispose()
+    profile.write(folder)
+    ready = profile.options(proxy, options)
+    start = cast(
+        "Callable[..., _playwright.BrowserContext]",
+        playwright.chromium.launch_persistent_context,
+    )
+    return start(folder, **ready)
