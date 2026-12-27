@@ -6,6 +6,7 @@ import json
 import random
 import re
 from dataclasses import asdict, dataclass, replace
+from http import HTTPStatus
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from playwright.sync_api import Error
@@ -115,8 +116,9 @@ class Profile:
 
     def write(self, folder: Path) -> None:
         """Keep the profile beside Chromium's own files."""
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        (folder / KEPT).write_text(json.dumps(asdict(self)), encoding="utf-8")
+        draft = folder / f"{KEPT}.tmp"
+        draft.write_text(json.dumps(asdict(self)), encoding="utf-8")
+        draft.replace(folder / KEPT)
 
     def fits(self, proxy: ProxySettings) -> bool:
         """Say whether the place is this proxy's. A user name often picks the country."""
@@ -130,10 +132,16 @@ class Profile:
         """Take the place of a proxy from the answer of ``GEOJS``."""
         try:
             place = cast("dict[str, object]", json.loads(body))
-            zone, country = str(place["timezone"]), str(place["country_code"])
+            zone, country = place["timezone"], place["country_code"]
         except (ValueError, KeyError, TypeError):
-            zone = country = ""
-        if not (ZONE.fullmatch(zone) and COUNTRY.fullmatch(country)):
+            zone = country = None
+        if not (
+            status == HTTPStatus.OK
+            and isinstance(zone, str)
+            and isinstance(country, str)
+            and ZONE.fullmatch(zone)
+            and COUNTRY.fullmatch(country)
+        ):
             message = f"{GEOJS} did not say where the proxy is. It answered with status {status}."
             raise Error(message)
         server, username = _login(proxy)
@@ -155,6 +163,7 @@ class Profile:
         ready |= options
         if options.get("headless") is not False:
             ready["args"] = [
+                "--window-position=0,0",
                 f"--screen-info={{0,0 {self.width}x{self.height} workAreaBottom={TASKBAR}}}",
                 f"--window-size={self.width},{self.height - TASKBAR}",
                 *cast("list[str]", options.get("args") or []),
@@ -163,7 +172,8 @@ class Profile:
 
 
 def _login(proxy: ProxySettings) -> tuple[str, str]:
-    return proxy.get("server", ""), proxy.get("username") or ""
+    server = re.sub(r"^([\w+.-]+://)?.*@", r"\1", proxy.get("server", ""))
+    return server, proxy.get("username") or ""
 
 
 def read(folder: Path) -> Profile:

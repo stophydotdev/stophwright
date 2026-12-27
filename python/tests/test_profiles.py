@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 LOOKUP = "http://geo.test/geo.json"
 SEEN = """() => [
   Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.language,
-  screen.width, screen.height, outerWidth, outerHeight,
+  screen.width, screen.height, outerWidth, outerHeight, screenX, screenY,
 ]"""
 
 
@@ -32,6 +32,7 @@ class _Proxy(BaseHTTPRequestHandler):
     protocol_version: str = "HTTP/1.1"
     asked: ClassVar[list[str]] = []
     place: ClassVar[bytes] = b""
+    status: ClassVar[int] = 200
 
     def do_CONNECT(self) -> None:
         self.send_response(200)
@@ -42,7 +43,7 @@ class _Proxy(BaseHTTPRequestHandler):
         if looks:
             self.asked.append(self.path)
         body = self.place if looks else b"<!doctype html><title>Shop</title>"
-        self.send_response(200)
+        self.send_response(self.status if looks else 200)
         self.send_header("content-type", "text/html")
         self.send_header("content-length", str(len(body)))
         self.end_headers()
@@ -58,6 +59,7 @@ def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[ProxySettings]:
     monkeypatch.setattr(_Proxy, "asked", [])
     berlin = b'{"timezone": "Europe/Berlin", "country_code": "DE"}'
     monkeypatch.setattr(_Proxy, "place", berlin)
+    monkeypatch.setattr(_Proxy, "status", 200)
     with ThreadingHTTPServer(("127.0.0.1", 0), _Proxy) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         yield {"server": f"http://127.0.0.1:{server.server_port}"}
@@ -78,7 +80,7 @@ def test_a_profile_keeps_its_place_screen_and_logins(proxy: ProxySettings, tmp_p
             page.goto("http://shop.test/")
             kept = _kept(tmp_path / "me")
             width, height = cast("int", kept["width"]), cast("int", kept["height"])
-            screen = [width, height, width, height - _profiles.TASKBAR]
+            screen = [width, height, width, height - _profiles.TASKBAR, 0, 0]
             assert page.evaluate(SEEN) == ["Europe/Berlin", "de-DE", *screen]
             assert page.evaluate("localStorage.run ?? null") == (str(run - 1) if run else None)
             page.evaluate("(run) => { localStorage.run = run }", run)
@@ -110,11 +112,46 @@ def test_another_user_name_is_another_place(proxy: ProxySettings, tmp_path: Path
 def test_an_answer_without_a_place_opens_nothing(proxy: ProxySettings, tmp_path: Path) -> None:
     folder = tmp_path / "new"
     with sync_playwright() as p:
-        for answer in (b"<h1>Blocked</h1>", b"[]", b'{"timezone": "", "country_code": "DE"}'):
-            _Proxy.place = answer
+        berlin = _Proxy.place
+        for status, answer in (
+            (200, b"<h1>Blocked</h1>"),
+            (200, b"[]"),
+            (200, b'{"timezone": "", "country_code": "DE"}'),
+            (200, b'{"timezone": null, "country_code": "DE"}'),
+            (503, berlin),
+        ):
+            _Proxy.status, _Proxy.place = status, answer
             with pytest.raises(Error, match="did not say where the proxy is"):
                 open_profile(p, folder, proxy)
     assert not folder.exists()
+
+
+@pytest.mark.usefixtures("site")
+def test_a_failed_open_keeps_the_running_profile(proxy: ProxySettings, tmp_path: Path) -> None:
+    with sync_playwright() as p:
+        context = open_profile(p, tmp_path, proxy)
+        kept = _kept(tmp_path)
+        with pytest.raises(Error):
+            open_profile(p, tmp_path, {**proxy, "username": "other"})
+        assert _kept(tmp_path) == kept
+        context.close()
+
+
+@pytest.mark.usefixtures("site")
+def test_the_place_is_asked_through_a_bypassed_proxy(proxy: ProxySettings, tmp_path: Path) -> None:
+    with sync_playwright() as p:
+        open_profile(p, tmp_path, {**proxy, "bypass": "geo.test"}).close()
+    assert len(_Proxy.asked) == 1
+
+
+@pytest.mark.usefixtures("site")
+def test_a_password_in_the_server_is_not_kept(proxy: ProxySettings, tmp_path: Path) -> None:
+    server = proxy.get("server", "").replace("//", "//user:secret@")
+    with sync_playwright() as p:
+        for _ in range(2):
+            open_profile(p, tmp_path, {"server": server}).close()
+    assert _kept(tmp_path)["server"] == proxy.get("server")
+    assert len(_Proxy.asked) == 1
 
 
 def test_the_callers_options_win() -> None:

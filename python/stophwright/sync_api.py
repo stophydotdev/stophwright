@@ -109,16 +109,22 @@ def open_profile(
     folder = Path(folder)
     profile = _profiles.read(folder)
     if proxy is not None and profile.needs_place(proxy, options):
-        request = playwright.request.new_context(proxy=proxy)
+        request = playwright.request.new_context(proxy={**proxy, "bypass": ""})
         try:
             answer = request.get(_profiles.GEOJS)
             profile = profile.moved(proxy, answer.status, answer.body())
         finally:
             request.dispose()
-    profile.write(folder)
     ready = profile.options(proxy, options)
     start = cast(
         "Callable[..., _playwright.BrowserContext]",
         playwright.chromium.launch_persistent_context,
     )
-    return start(folder, **ready)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    context = start(folder, **ready)
+    try:
+        profile.write(folder)
+    except OSError:
+        context.close()
+        raise
+    return context
