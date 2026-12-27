@@ -18,7 +18,13 @@ EMULATION = ("viewport", "no_viewport", "screen", "device_scale_factor", "is_mob
 """Context options that set the size of a page."""
 
 VIDEO_SIZE = {"width": 800, "height": 450}
-"""The size of Playwright's videos, which a page with no viewport would change."""
+"""The size of Playwright's videos for its default viewport.
+
+It scales a viewport of the caller's to fit into 800 by 800.
+"""
+
+VIDEO_FPS = 60
+"""As many pictures a second as a page draws. Playwright records 25."""
 
 CHANNELS = ("chrome", "chromium")
 """How the names of the channels start that are a Chromium."""
@@ -58,11 +64,14 @@ def launch_options(options: Mapping[str, object]) -> Options:
 def context_options(options: Mapping[str, object]) -> Options:
     """Drop Playwright's default viewport, which emulates a screen smaller than the window on it.
 
-    The window that ``launch_options`` opens has the same page area for real.
+    The window that ``launch_options`` opens has the same page area for real. Videos get
+    ``VIDEO_FPS``.
     """
+    films = options.get("record_video_dir") is not None
+    if films and options.get("record_video_fps") is None:
+        options = {**options, "record_video_fps": VIDEO_FPS}
     if any(options.get(name) is not None for name in EMULATION):
         return {**options}
-    films = options.get("record_video_dir") is not None
     size = {"record_video_size": options.get("record_video_size") or VIDEO_SIZE} if films else {}
     return {**options, **size, "no_viewport": True}
 

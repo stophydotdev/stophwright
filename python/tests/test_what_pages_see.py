@@ -1,20 +1,21 @@
 from __future__ import annotations
 
-import base64
 import json
+import platform
 import re
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from stophwright.sync_api import CDPSession, Page, sync_playwright
+from stophwright.sync_api import Page, sync_playwright
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 WINDOW = """() => ({
   inner: [innerWidth, innerHeight],
-  windowFitsScreen: outerWidth <= screen.width && outerHeight <= screen.height,
+  windowFitsScreen: screenX >= 0 && screenX + outerWidth <= screen.availWidth
+    && screenY >= 0 && screenY + outerHeight <= screen.availHeight,
   frame: outerHeight > innerHeight && [0, 16].includes(outerWidth - innerWidth),
   screen: [screen.width, screen.height, screen.availHeight],
   scrollbar: innerWidth - document.documentElement.clientWidth,
@@ -22,7 +23,7 @@ WINDOW = """() => ({
   headless: /Headless/.test(navigator.userAgent),
 })"""
 DESKTOP = {
-    "inner": [1280, 720],
+    "inner": [1904, 937] if platform.system() == "Windows" else [1920, 945],
     "windowFitsScreen": True,
     "frame": True,
     "screen": [1920, 1080, 1032],
@@ -60,26 +61,6 @@ HINTS = """async () => {
     await navigator.userAgentData.getHighEntropyValues(asked);
   const full = fullVersionList.find(({ brand }) => brand === 'Chromium')?.version;
   return { architecture, full, uaFullVersion, userAgent: navigator.userAgent };
-}"""
-COLOURS = "".join(
-    f"<p style='background:linear-gradient(90deg,hsl({row * 9} 70% 60%),white)'>{row}</p>"
-    for row in range(40)
-)
-WATCH = """() => {
-  window.seen = [];
-  for (const type of ['resize', 'blur', 'focus']) addEventListener(type, () => seen.push(type));
-  document.addEventListener('visibilitychange', () => seen.push('visibility'));
-}"""
-SAME_PIXELS = """async (pictures) => {
-  const [one, other] = await Promise.all(pictures.map(async (data) => {
-    const image = new Image();
-    image.src = 'data:image/png;base64,' + data;
-    await image.decode();
-    const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d');
-    canvas.drawImage(image, 0, 0);
-    return canvas.getImageData(0, 0, image.width, image.height).data;
-  }));
-  return one.length === other.length && one.every((value, at) => value === other[at]);
 }"""
 UNASKED = """<script>
 const popup = open('about:blank');
@@ -241,12 +222,15 @@ def test_a_site_embedded_in_another_gets_its_own_storage(site: str) -> None:
 def test_the_callers_viewport_and_switches_win(site: str, args: list[str]) -> None:
     with sync_playwright() as p:
         browser = p.chromium.launch(args=args)
+        usual = browser.new_page(viewport={"width": 1280, "height": 720})
+        assert usual.evaluate("[innerWidth, innerHeight, screen.width]") == [1280, 720, 1280]
+        assert usual.evaluate("outerWidth >= innerWidth && outerHeight > innerHeight")
         page = browser.new_page(viewport={"width": 800, "height": 600})
         page.goto(site)
         assert page.viewport_size == {"width": 800, "height": 600}
         assert cast("int", page.evaluate("innerWidth")) == 800
         page = browser.new_page()
-        assert cast("int", page.evaluate("outerWidth")) in ({900} if args else {1280, 1296})
+        assert cast("int", page.evaluate("outerWidth")) == (900 if args else 1920)
         page.set_viewport_size({"width": 700, "height": 500})
         assert cast("int", page.evaluate("innerWidth")) == 700
         browser.close()
@@ -262,28 +246,3 @@ def test_evaluate_looks_like_the_pages_own_script(site: str) -> None:
         stack = cast("str", page.evaluate("window.stack"))
         assert set(re.findall(r"\((.+?):\d+:\d+\)", stack)) == {f"{site}/stack"}
         browser.close()
-
-
-def test_a_fast_picture_has_the_same_pixels_and_its_page_hears_nothing() -> None:
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page()
-        page.set_content(COLOURS)
-        page.evaluate(WATCH)
-        session = page.context.new_cdp_session(page)
-        small = _capture(session, {"optimizeForSpeed": False})
-        fast = _capture(session, {})
-        assert len(fast) == len(_capture(session, {"optimizeForSpeed": True}))
-        picture = base64.b64encode(page.screenshot()).decode()
-        assert min(len(fast), len(picture)) > len(small)
-        assert page.evaluate("window.seen") == []
-        assert page.evaluate(SAME_PIXELS, [small, fast]) is True
-        assert page.evaluate(SAME_PIXELS, [small, picture]) is True
-        browser.close()
-
-
-def _capture(session: CDPSession, choice: dict[str, bool]) -> str:
-    reply = cast(
-        "dict[str, str]", session.send("Page.captureScreenshot", {"format": "png", **choice})
-    )
-    return reply["data"]

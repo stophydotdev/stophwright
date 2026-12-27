@@ -5,7 +5,7 @@ import { test as it } from "node:test";
 
 import { type Browser, chromium, devices, errors } from "stophwright";
 
-import { folder, needsBrowser, site } from "./site.ts";
+import { folder, needsBrowser, PAGE_SIZE, site } from "./site.ts";
 
 const url = await site();
 
@@ -19,7 +19,7 @@ it("a page is read, clicked and captured", needsBrowser, async () => {
   await page.getByRole("button", { name: "Buy" }).click();
   assert.equal(await page.title(), "Clicked");
   const picture = await page.screenshot();
-  assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], [1280, 720]);
+  assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], PAGE_SIZE);
   await page.goto(`${url}/next`);
   await page.goBack();
   assert.equal(await page.locator("h1").innerText(), "Welcome");

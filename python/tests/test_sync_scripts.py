@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import platform
 from typing import TYPE_CHECKING
 
 import pytest
@@ -28,7 +29,9 @@ def test_a_page_is_read_clicked_and_captured(site: str, tmp_path: Path) -> None:
             page.click("#missing", timeout=100)
         browser.close()
     assert messages[0] == "ready"
-    assert (tmp_path / "page.png").read_bytes()[16:24] == bytes([0, 0, 5, 0, 0, 0, 2, 208])
+    width, height = (1904, 937) if platform.system() == "Windows" else (1920, 945)
+    size = (tmp_path / "page.png").read_bytes()[16:24]
+    assert size == width.to_bytes(4) + height.to_bytes(4)
 
 
 def test_two_contexts_keep_their_cookies_apart(site: str) -> None:

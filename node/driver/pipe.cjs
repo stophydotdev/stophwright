@@ -8,7 +8,7 @@ const { Disguise, hideHeadless } = require("./disguise.cjs");
 const { packFast } = require("./pictures.cjs");
 const { Runtime } = require("./runtime.cjs");
 const { patchScripts } = require("./scripts.cjs");
-const { takeSize, Windows } = require("./window.cjs");
+const { takeBounds, Windows } = require("./window.cjs");
 const { IdleWorker } = require("./worker.cjs");
 
 const COMMANDS_FD = 3;
@@ -25,7 +25,7 @@ const capture = { on: false };
 /** The DevTools pipe between Playwright's driver and one browser. What it does not know, it
  * passes on unchanged. */
 class Pipe {
-  constructor(commands, events, { hasNewProfile, identity, size }) {
+  constructor(commands, events, { hasNewProfile, identity, bounds }) {
     this.lastId = FIRST_OWN_ID;
     this.replies = new Map();
     this.ownReplies = new Map();
@@ -35,7 +35,7 @@ class Pipe {
     this.toDriver.resume = () => events.resume();
     this.runtime = new Runtime(this, capture);
     this.disguise = new Disguise(this, identity);
-    this.windows = new Windows(this, size);
+    this.windows = new Windows(this, bounds);
     this.idleWorker = hasNewProfile ? new IdleWorker(this) : undefined;
     commands.write = (text) => {
       if (text !== "\0") this.receiveCommand(text);
@@ -138,7 +138,7 @@ function prepare({ args = [], file }, browsers) {
   const ready = {
     hasNewProfile: args.includes("--no-startup-window"),
     identity: hideHeadless(file, args, browsers),
-    size: takeSize(args),
+    bounds: takeBounds(args),
   };
   return args.includes("--remote-debugging-pipe") ? ready : undefined;
 }
