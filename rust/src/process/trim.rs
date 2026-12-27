@@ -13,6 +13,7 @@ const ON: &str = "--enable-features=";
 /// `--disable-component-extensions-with-background-pages`, which take `chrome.runtime` from pages
 /// on `google.com`. `--enable-unsafe-swiftshader` lets a machine without a GPU draw WebGL in
 /// software: without it `getContext('webgl')` gives `null` there, which no desktop's browser does.
+/// Stophium builds after 159.0.8154.112-1 take only `--use-angle=swiftshader-webgl` for that.
 const SWITCHES: [&str; 8] = [
     "--disable-background-networking",
     "--disable-sync",

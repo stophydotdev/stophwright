@@ -13,7 +13,7 @@ const IN_CORNER = `--window-position=${CORNER.left},${CORNER.top}`;
  * Takes the window's size out of the switches of a headless browser about to start, and returns it
  * and its place for `Windows`. Chromium would give that size to every popup, whatever the page asked
  * for. A browser that opens a window by itself keeps the switch, and so does one the caller gave a
- * size too.
+ * size too. The caller's own place comes after this one, and Chromium takes the last.
  */
 function takeBounds(args) {
   const [own, ...others] = args.filter((arg) => SIZED.test(arg));
@@ -22,10 +22,13 @@ function takeBounds(args) {
   const at = args.indexOf(own);
   const opensNone = args.includes("--no-startup-window");
   args.splice(at, 1, ...(opensNone ? [] : [own, IN_CORNER]));
-  if (opensNone) return { ...CORNER, width: Number(size.width), height: Number(size.height) };
+  if (!opensNone) return;
+  const place = args.some((arg) => arg.startsWith("--window-position=")) ? {} : CORNER;
+  return { ...place, width: Number(size.width), height: Number(size.height) };
 }
 
-/** Opens the windows of the script's pages at `bounds`, or as the browser does when it has none. */
+/** Opens the windows of the script's pages at `bounds`, or as the browser does when it has none. What
+ * the script asks for itself wins. */
 class Windows {
   constructor(pipe, bounds) {
     this.pipe = pipe;
@@ -37,7 +40,7 @@ class Windows {
   handlesCommand(name, text) {
     if (!this.opening || name !== CREATE) return false;
     const { id, params, sessionId } = JSON.parse(text);
-    this.pipe.send(sessionId, CREATE, { ...params, ...this.opening }, ({ result }) => {
+    this.pipe.send(sessionId, CREATE, { ...this.opening, ...params }, ({ result }) => {
       if (result) this.pipe.emit({ id, result, sessionId });
       else this.pipe.write(text);
     });

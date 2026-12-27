@@ -55,7 +55,8 @@ const UNSEEN_TOOLBAR = ["WebUIOmniboxPopup", "WebUIReloadButton"];
 /** A common desktop screen with a taskbar. Headless Chromium's own is 800 by 600. */
 const SCREEN = "--screen-info={0,0 1920x1080 workAreaBottom=48}";
 
-/** All of `SCREEN` but its taskbar, as in a maximized window. Its page is 1920 by 945. */
+/** All of `SCREEN` but its taskbar, as in a maximized window. Its page is 1920 by 945, and on Windows
+ * 1904 by 937. */
 const WHOLE_SCREEN = "--window-size=1920,1032";
 
 /**

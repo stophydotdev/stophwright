@@ -15,9 +15,10 @@ What you may notice:
 | | Playwright | stophwright |
 |---|---|---|
 | Sandbox | off | on. As root, `launch()` fails and says so. `chromium_sandbox=False` turns it off |
-| Page size | always 1280 by 720, emulated | a real window: 1920 by 945 headless, 1280 by 713 in a visible window. `viewport_size` is `None` unless you set one |
+| Page size | always 1280 by 720, emulated | a real window: 1920 by 945 headless (1904 by 937 on Windows), 1280 by 713 in a visible window. `viewport_size` is `None` unless you set one |
 | Screenshots | 1280 by 720 | the size of the page above. Set `viewport` to 1280 by 720 for the same size as before |
 | Scrollbars | hidden | 15 pixels wide, in screenshots too |
+| PNG screenshots | packed small | packed for speed: the same pixels in a larger file, in less time |
 | Popups | open by themselves | need a click, as in Chrome |
 | Embedded sites | share storage across sites | have storage of their own, as in Chrome |
 | Going back | loads the page again | shows the page as you left it, as in Chrome. `go_back()` returns `None`, as there is no response, and init scripts do not run again. `args=["--disable-back-forward-cache"]` turns this off |
