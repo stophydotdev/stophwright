@@ -18,7 +18,10 @@ EMULATION = ("viewport", "no_viewport", "screen", "device_scale_factor", "is_mob
 """Context options that set the size of a page."""
 
 VIDEO_SIZE = {"width": 800, "height": 450}
-"""The size of Playwright's videos, which a page with no viewport would change."""
+"""The size of Playwright's videos for its default viewport.
+
+It scales a viewport of the caller's to fit into 800 by 800.
+"""
 
 VIDEO_FPS = 60
 """As many pictures a second as a page draws. Playwright records 25."""

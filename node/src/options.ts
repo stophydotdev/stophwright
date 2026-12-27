@@ -7,7 +7,7 @@ import { BRAND_KEYS, OBSERVABLE, switches, WEBRTC_POLICY, WEBRTC_PROXY_ONLY } fr
 export type Ready = Pick<LaunchOptions, "channel"> &
   Required<Pick<LaunchOptions, "args" | "ignoreDefaultArgs" | "chromiumSandbox">>;
 
-/** The size of Playwright's videos, which a page with no viewport would change. */
+/** The size of Playwright's videos for its default viewport. It scales a viewport of the caller's to fit into 800 by 800. */
 const VIDEO_SIZE = { width: 800, height: 450 };
 
 /** As many pictures a second as a page draws. Playwright records 25. */

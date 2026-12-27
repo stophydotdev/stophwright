@@ -67,6 +67,8 @@ fn screenshot(pool: &Pool) -> Result<Vec<u8>, Error> {
 }
 ```
 
+A PNG is packed for speed, so its file is larger than Playwright's, with the same pixels. For a small file, take a JPEG with `type="jpeg"` in Python or `type: "jpeg"` in Node.js.
+
 The Rust bytes are a PNG. `page.screenshot()` takes only the window.
 
 A pool blocks images, fonts and media by default. For a screenshot that shows them, make the pool with `block_heavy: false`.
@@ -95,4 +97,4 @@ await context.close();
 console.log(await page.video().path());
 ```
 
-A video has 60 pictures a second, where Playwright's has 25, and is 800 by 450 unless you give it a size. Recording keeps about one CPU core busy. For smaller files, pass `record_video_fps=25` in Python or `fps: 25` in `recordVideo`.
+A video has 60 pictures a second, where Playwright's has 25. Its size is Playwright's too: 800 by 450, or your `viewport` scaled down to fit into 800 by 800. Give it another as above. Recording keeps about one CPU core busy. For smaller files, pass `record_video_fps=25` in Python or `fps: 25` in `recordVideo`.
