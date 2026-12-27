@@ -45,6 +45,8 @@ const COLOURS = Array.from(
   (_, row) =>
     `<p style="background:linear-gradient(90deg,hsl(${row * 9} 70% 60%),white)">${row}</p>`,
 ).join("");
+/** On macOS a page can hear one `resize` up to 0.2 seconds after its window opened. */
+const SETTLES_MS = 1000;
 const WATCH = `window.seen = [];
   for (const type of ["resize", "blur", "focus"]) addEventListener(type, () => seen.push(type));
   document.addEventListener("visibilitychange", () => seen.push("visibility"));`;
@@ -241,6 +243,7 @@ it("a fast picture has the same pixels, and its page hears nothing", needsBrowse
   const browser = await chromium.launch();
   const page = await browser.newPage();
   await page.setContent(COLOURS);
+  await page.waitForTimeout(SETTLES_MS);
   await page.evaluate(WATCH);
   const session = await page.context().newCDPSession(page);
   const take = async (choice: object) =>
