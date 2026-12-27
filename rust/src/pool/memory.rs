@@ -77,10 +77,10 @@ fn cgroup_available(dir: &Path) -> Option<u64> {
     Some(limit.saturating_sub(current.saturating_sub(cache)))
 }
 
-/// Proportional set size of every process in the process group `group`, in bytes, so memory
-/// Chromium's processes share counts once.
-pub(crate) fn group_pss(group: i32) -> u64 {
-    process::members(group).map(pss).sum()
+/// Proportional set size of every one of `processes`, in bytes, so memory Chromium's processes
+/// share counts once.
+pub(crate) fn pss_of(processes: Vec<i32>) -> u64 {
+    processes.into_iter().map(pss).sum()
 }
 
 /// The process's PSS, or its RSS where the kernel gives no `smaps_rollup`, so a browser's

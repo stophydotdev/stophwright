@@ -39,7 +39,7 @@ use guardian::Guardian;
 pub(crate) use owned::Started;
 pub(crate) use profile::remove_profile;
 use profile::{remove_singleton, temporary};
-pub(crate) use status::{exited, kilobytes, members, runs_with, stat, wait_for_exit};
+pub(crate) use status::{exited, kilobytes, members, processes_of, runs_with, stat, wait_for_exit};
 
 pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Each check is a file read or a signal, so checking often costs little and ends the wait sooner.
@@ -128,6 +128,10 @@ impl Browser {
 
     pub(crate) fn pid(&self) -> Pid {
         Pid::from_child(&self.child)
+    }
+
+    pub(crate) fn cgroup(&self) -> Option<PathBuf> {
+        self.cgroup.as_ref().map(|cgroup| cgroup.path().to_owned())
     }
 }
 
