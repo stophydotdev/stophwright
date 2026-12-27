@@ -5,6 +5,7 @@ const { EventEmitter } = require("node:events");
 const { join } = require("node:path");
 
 const { Disguise, hideHeadless } = require("./disguise.cjs");
+const { packFast } = require("./pictures.cjs");
 const { Runtime } = require("./runtime.cjs");
 const { patchScripts } = require("./scripts.cjs");
 const { takeSize, Windows } = require("./window.cjs");
@@ -62,7 +63,7 @@ class Pipe {
 
   receiveCommand(text) {
     const name = COMMAND_NAME.exec(text)?.groups.name;
-    const command = this.disguise.fill(name, patchScripts(name, text));
+    const command = this.disguise.fill(name, patchScripts(name, packFast(name, text)));
     this.disguise.remember(name, command);
     if (this.windows.handlesCommand(name, command)) return;
     if (this.disguise.handlesCommand(name, command)) return;
