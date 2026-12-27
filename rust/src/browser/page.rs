@@ -66,6 +66,13 @@ impl Page<'_> {
         &self.tab.id
     }
 
+    /// The `DevTools` address of the browser this page runs in, as [`Browser::cdp_url`] gives it.
+    /// With [`Page::id`], it lets another client drive a page that a [`crate::Pool`] lent.
+    #[must_use]
+    pub fn cdp_url(&self) -> &str {
+        self.browser.cdp_url()
+    }
+
     /// Navigates to a URL and waits for the document to load. An HTTP error is not a failure:
     /// its status is in what this returns.
     ///

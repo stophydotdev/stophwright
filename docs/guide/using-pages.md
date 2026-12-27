@@ -67,6 +67,8 @@ fn screenshot(pool: &Pool) -> Result<Vec<u8>, Error> {
 }
 ```
 
+A PNG is packed for speed, so its file is larger than Playwright's, with the same pixels. For a small file, take a JPEG with `type="jpeg"` in Python or `type: "jpeg"` in Node.js.
+
 The Rust bytes are a PNG. `page.screenshot()` takes only the window.
 
 A pool blocks images, fonts and media by default. For a screenshot that shows them, make the pool with `block_heavy: false`.
