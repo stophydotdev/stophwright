@@ -66,6 +66,7 @@ fn a_noisy_browser_neither_blocks_nor_fills_a_file() {
         for arg; do case $arg in --user-data-dir=*) dir=${arg#*=};; esac; done\n\
         printf '%s\\n' \"$@\" > \"$dir/switches\"\n\
         seq 1 1000 >&2\n\
+        head -c 1 <&3 >/dev/null\n\
         printf '{\"id\":1,\"result\":{}}\\0' >&4\n\
         yes noise | head -c 4000000 >&2\n\
         touch \"$dir/written\"\n\

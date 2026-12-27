@@ -8,22 +8,24 @@ use std::sync::mpsc::Sender;
 
 use super::client::Client;
 use super::message::{Message, last_session, named};
+use super::{Order, Session};
 
-/// Chromium reads an id as a signed 32-bit number.
-const IDS: u64 = 1 << 31;
+/// The id of a request whose answer nobody waits for.
+pub(super) const UNHEARD: i32 = 0;
 
 /// Who gets an answer.
 pub(super) enum Asker {
-    Relay(Sender<Option<String>>),
+    /// With where to end a session that comes after the asker is gone.
+    Relay(Sender<Option<Session>>, Sender<Order>),
     /// By the id it gave its request.
-    Client(Arc<Client>, u64),
+    Client(Arc<Client>, i32),
 }
 
 #[derive(Default)]
 pub(super) struct Routes {
     closed: bool,
-    last_id: u64,
-    asked: HashMap<u64, Asker>,
+    last_id: i32,
+    asked: HashMap<i32, Asker>,
     /// By session: the client's own, and those of the tabs and workers it is attached to.
     sessions: HashMap<String, Arc<Client>>,
 }
@@ -34,18 +36,18 @@ impl Routes {
     }
 
     /// The id to ask under, or `None` once the browser is gone.
-    pub(super) fn ask(&mut self, asker: Asker) -> Option<u64> {
+    pub(super) fn ask(&mut self, asker: Asker) -> Option<i32> {
         if self.closed {
             return None;
         }
-        self.last_id = (self.last_id + 1) % IDS;
+        self.last_id = self.last_id % i32::MAX + 1;
         self.asked.insert(self.last_id, asker);
         Some(self.last_id)
     }
 
     pub(super) fn enter(&mut self, client: &Arc<Client>) -> bool {
         if !self.closed {
-            let session = client.session.clone();
+            let session = client.session.id.clone();
             self.sessions.insert(session, Arc::clone(client));
         }
         !self.closed
@@ -68,21 +70,22 @@ impl Routes {
         let Some(client) = client else {
             return;
         };
-        if message.session.as_deref() == Some(client.session.as_str()) {
+        if message.session.as_deref() == Some(client.session.id.as_str()) {
             message.session = None;
         }
-        client.send(&message.text());
+        client.send(message.text());
     }
 
     /// The client that asked under `id`, whose own id the answer gets back.
-    fn answered(&mut self, id: u64, answer: &mut Message<'_>) -> Option<Arc<Client>> {
+    fn answered(&mut self, id: i32, answer: &mut Message<'_>) -> Option<Arc<Client>> {
         match self.asked.remove(&id)? {
             Asker::Client(client, own) => {
                 answer.id = Some(own);
                 Some(client)
             }
-            Asker::Relay(asker) => {
-                asker.send(named(answer.result)).ok();
+            Asker::Relay(asker, to) => {
+                let session = named(answer.result).map(|session| Session { id: session, to });
+                asker.send(session).ok();
                 None
             }
         }

@@ -6,16 +6,18 @@ use std::io::{BufRead, Read as _};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-/// The largest message the relay holds. A page can have the browser send one of any size.
-const LARGEST: u64 = 128 << 20;
+/// The largest message the relay holds. A page can have the browser send one of any size. The relay
+/// holds it twice while it writes it anew for its client, and once until the client took it.
+pub(super) const LARGEST: u64 = 128 << 20;
 /// Holds the session a message is for, which Chromium writes last.
 const END: usize = 256;
 
 /// A message, with what the relay does not read left as it was written.
 #[derive(Debug, Default, Deserialize, Serialize)]
 pub(super) struct Message<'a> {
+    /// Chromium takes no other number.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) id: Option<u64>,
+    pub(super) id: Option<i32>,
     #[serde(borrow, skip_serializing_if = "Option::is_none")]
     pub(super) method: Option<Cow<'a, str>>,
     #[serde(borrow, skip_serializing_if = "Option::is_none")]
