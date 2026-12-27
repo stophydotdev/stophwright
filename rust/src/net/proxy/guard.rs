@@ -8,12 +8,20 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
+use super::Upstream;
 use super::lookup::{Worker, resolve};
 pub(crate) use super::refusals::Refusals;
 
 /// Asked about each connection a page opens, with its host, lowercase and without brackets
 /// or a trailing dot, and its port: `false` refuses it.
 pub type Allow = Arc<dyn Fn(&str, u16) -> bool + Send + Sync>;
+
+/// The proxy for every host outside `sites`.
+#[derive(Clone)]
+pub(crate) struct Others {
+    pub(crate) sites: Vec<String>,
+    pub(crate) proxy: Upstream,
+}
 
 /// The checks a relay makes on each tunnel's target.
 #[derive(Clone, Default)]
@@ -24,6 +32,7 @@ pub(crate) struct Guard {
     pub(crate) name_to_proxy: bool,
     /// Refuses a target it answers `false` for.
     pub(crate) allow: Option<Allow>,
+    pub(crate) others: Option<Others>,
     /// What it refused, for the errors of the pages it checks.
     pub(crate) refusals: Refusals,
     /// Addresses a test treats as public, as its servers run on this machine.
@@ -34,6 +43,14 @@ pub(crate) struct Guard {
 impl Guard {
     pub(crate) fn checks(&self) -> bool {
         self.public_only || self.allow.is_some()
+    }
+
+    /// The proxy `host` takes in place of the context's own.
+    pub(crate) fn other_proxy(&self, host: &str) -> Option<&Upstream> {
+        let host = normal(host).ok()?;
+        let others = self.others.as_ref()?;
+        let own = others.sites.iter().any(|site| within(&host, site));
+        (!own).then_some(&others.proxy)
     }
 
     /// The addresses a tunnel to `host:port` may go to, found before `until`, or
@@ -87,6 +104,12 @@ impl Guard {
         }
         public(address.ip())
     }
+}
+
+/// Whether `host` is `site` or one of its subdomains.
+pub(crate) fn within(host: &str, site: &str) -> bool {
+    let above = host.strip_suffix(site);
+    above.is_some_and(|above| above.is_empty() || above.ends_with('.'))
 }
 
 /// `host` lowercase, without the brackets of an IPv6 address or a trailing dot. Only an IP address

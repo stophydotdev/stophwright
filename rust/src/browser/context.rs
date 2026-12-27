@@ -116,7 +116,7 @@ impl Browser {
         &self,
         context: Context,
         lookup_for: Duration,
-        guard: Guard,
+        mut guard: Guard,
     ) -> Result<BrowserContext<'_>> {
         let usage = |error| Error::new(ErrorKind::Usage, error);
         let upstream = context.proxy.as_deref().map(Upstream::parse).transpose();
@@ -124,6 +124,10 @@ impl Browser {
         let upstream = upstream
             .map(|upstream| pinned(upstream, &guard, lookup_for))
             .transpose()?;
+        if let Some(mut others) = guard.others.take() {
+            others.proxy = pinned(others.proxy, &guard, lookup_for)?;
+            guard.others = Some(others);
+        }
         let viewport = context.viewport;
         let phone = viewport.map(|viewport| viewport.agent(&mut self.connection.clone()));
         let phone = phone.transpose()?.flatten();
