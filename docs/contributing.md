@@ -23,5 +23,7 @@ Tests need a browser: run `stophwright install`. In `rust/`, `STOPHWRIGHT_CHROME
 - Write the title as `type(scope): what changed`, in lowercase. The types are `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore` and `ci`. The scopes are `python`, `node`, `rust`, `docs` and `repo`.
 - Fill in the four sections of the template. Under Verification, say what you ran and what you saw.
 - Open an issue before you write a new feature.
+- Start from the newest `main`, and merge it again before you ask for a review.
+- Agents follow [AGENTS.md](../AGENTS.md) too. Whoever opens the pull request answers for what an agent wrote.
 
 A pull request runs the tests of the packages it changes, on Linux. Windows and macOS run before a release. A maintainer can run them earlier on any branch: open Actions, choose `ci`, then **Run workflow**.
