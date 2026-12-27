@@ -115,11 +115,9 @@ impl Drop for Cgroup {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::process::CommandExt;
     use std::process::Command;
 
     use super::Cgroup;
-    use crate::process::processes_of;
 
     #[test]
     fn a_folder_that_is_no_cgroup_is_removed_and_never_gets_a_control_file() {
@@ -138,8 +136,13 @@ mod tests {
         assert!(!parent.exists(), "an empty folder is removed");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_cgroup_without_the_leader_leaves_the_process_group_to_list() {
+        use std::os::unix::process::CommandExt;
+
+        use crate::process::processes_of;
+
         let mut leader = Command::new("sleep")
             .arg("60")
             .process_group(0)
