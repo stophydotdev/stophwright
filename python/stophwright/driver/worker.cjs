@@ -1,7 +1,11 @@
 "use strict";
 
+const { atMost } = require("./limit.cjs");
+
 /** The worker of the extension behind `chrome.runtime` on `google.com`. */
 const WORKER = "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js";
+
+const ACTIVATES_WITHIN_MS = 10_000;
 
 /** Settles once the worker activated. Chromium starts again a worker that ends before then. */
 const ACTIVATED = `new Promise((done) => {
@@ -13,7 +17,8 @@ const ACTIVATED = `new Promise((done) => {
 /**
  * Ends the extension worker that starts with every new profile, holds a renderer of its own and has
  * nothing to do. Pages keep `chrome.runtime`: Chromium starts the worker again when one sends it a
- * message, and that one stays. Playwright only lets go of this worker, so it never learns of it.
+ * message, and that one stays. Playwright only lets go of this worker, so it never learns of it. That
+ * also happens here to one that fails to say it activated.
  */
 class IdleWorker {
   constructor(pipe) {
@@ -33,8 +38,14 @@ class IdleWorker {
     this.sessionId = sessionId;
     this.pipe.send(sessionId, "Runtime.runIfWaitingForDebugger");
     const activated = { expression: ACTIVATED, awaitPromise: true };
-    this.pipe.send(sessionId, "Runtime.evaluate", activated, ({ result }) => {
-      if (result?.result?.value) this.pipe.send(undefined, "Target.closeTarget", { targetId });
+    const answer = new Promise((done) => {
+      this.pipe.send(sessionId, "Runtime.evaluate", activated, done);
+    });
+    atMost(answer, ACTIVATES_WITHIN_MS).then((reply) => {
+      this.pipe.forgetReplies(sessionId);
+      if (reply?.result?.result?.value) {
+        this.pipe.send(undefined, "Target.closeTarget", { targetId });
+      } else this.pipe.send(undefined, "Target.detachFromTarget", { sessionId });
     });
     return true;
   }

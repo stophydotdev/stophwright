@@ -39,6 +39,26 @@ const SHARED = `new Promise((done) => {
 const ARCHITECTURE = `navigator.userAgentData.getHighEntropyValues(["architecture"])
   .then(({ architecture }) => architecture)`;
 
+const COLOURS = Array.from(
+  { length: 40 },
+  (_, row) =>
+    `<p style="background:linear-gradient(90deg,hsl(${row * 9} 70% 60%),white)">${row}</p>`,
+).join("");
+const WATCH = `window.seen = [];
+  for (const type of ["resize", "blur", "focus"]) addEventListener(type, () => seen.push(type));
+  document.addEventListener("visibilitychange", () => seen.push("visibility"));`;
+const SAME_PIXELS = `async (pictures) => {
+  const [one, other] = await Promise.all(pictures.map(async (data) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    canvas.drawImage(image, 0, 0);
+    return canvas.getImageData(0, 0, image.width, image.height).data;
+  }));
+  return one.length === other.length && one.every((value, at) => value === other[at]);
+}`;
+
 async function check(page: Page): Promise<void> {
   await page.goto(url);
   assert.deepEqual(await page.evaluate(WINDOW), DESKTOP);
@@ -193,5 +213,26 @@ it("a script leaves nothing a page can find", needsBrowser, async () => {
   assert.equal(await page.evaluate("double(21)"), 42);
   await page.setContent("<h1>Set</h1>");
   assert.equal(await page.innerText("h1"), "Set");
+  await browser.close();
+});
+
+it("a fast picture has the same pixels, and its page hears nothing", needsBrowser, async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.setContent(COLOURS);
+  await page.evaluate(WATCH);
+  const session = await page.context().newCDPSession(page);
+  const take = async (choice: object) =>
+    (await session.send("Page.captureScreenshot", { format: "png", ...choice })).data;
+  const small = await take({ optimizeForSpeed: false });
+  const fast = await take({});
+  assert.equal(fast.length, (await take({ optimizeForSpeed: true })).length);
+  assert(fast.length > small.length);
+  const picture = (await page.screenshot()).toString("base64");
+  assert(picture.length > small.length);
+  assert.deepEqual(await page.evaluate("window.seen"), []);
+  for (const other of [fast, picture]) {
+    assert.equal(await page.evaluate(`(${SAME_PIXELS})(${JSON.stringify([small, other])})`), true);
+  }
   await browser.close();
 });
