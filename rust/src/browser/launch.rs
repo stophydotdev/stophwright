@@ -19,6 +19,8 @@ pub struct Launch {
     /// Has Chromium say it is Google Chrome of the same version, in headers, pages and workers. Some
     /// sites refuse Chromium by its name. Nothing else about the browser changes.
     pub google_chrome: bool,
+    /// How many processor cores pages and workers see. The machine's own when `None`.
+    pub cores: Option<u32>,
     /// The language the browser reports, such as `de-DE`: `navigator.language`, Intl formats
     /// and `Accept-Language`.
     pub locale: Option<String>,
@@ -50,6 +52,7 @@ impl fmt::Debug for Launch {
         f.debug_struct("Launch")
             .field("chrome", &self.chrome)
             .field("google_chrome", &self.google_chrome)
+            .field("cores", &self.cores)
             .field("locale", &self.locale)
             .field("timezone", &self.timezone)
             .field("proxy", &self.proxy.as_deref().map(proxy::shown))

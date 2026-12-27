@@ -11,6 +11,7 @@ mod local;
 pub(crate) mod lookup;
 #[cfg(target_os = "linux")]
 mod owner;
+pub(crate) mod pin;
 mod pipe;
 mod reach;
 mod refusals;
