@@ -18,6 +18,7 @@ pub(crate) use agent::Agent;
 pub(crate) struct Stock {
     pub(crate) agent: Option<Arc<Agent>>,
     pub(crate) blocker: Option<Arc<Blocker>>,
+    pub(crate) cores: Option<u32>,
     /// `None` for a browser another process may own, whose shared workers are left alone.
     pub(crate) workers: Option<Arc<Workers>>,
 }
@@ -34,6 +35,7 @@ impl Stock {
         Self {
             agent: version.map(|version| Arc::new(Agent::of(&version))),
             blocker,
+            cores: None,
             workers: None,
         }
     }
@@ -68,7 +70,8 @@ mod tests {
         "<script>
         const look = () => navigator.userAgentData.getHighEntropyValues(['fullVersionList'])
             .then(told => [navigator.userAgentData.brands, told.fullVersionList]
-                .map(list => list.map(({brand}) => brand).filter(name => /^(Google|Chromium)/.test(name)).sort()));
+                .map(list => list.map(({brand}) => brand).filter(name => /^(Google|Chromium)/.test(name)).sort())
+                .concat(navigator.hardwareConcurrency));
         const thread = new Worker(URL.createObjectURL(new Blob([`(${look})().then(postMessage)`])));
         const seen = Promise.all([look(), new Promise(done => thread.onmessage = ({data}) => done(data))]);
         </script>"
@@ -76,17 +79,18 @@ mod tests {
     }
 
     #[test]
-    fn chromium_goes_by_the_name_of_google_chrome_in_pages_and_workers() {
+    fn chromium_shows_google_chromes_name_and_the_cores_asked_for_in_pages_and_workers() {
         let site = format!("http://127.0.0.1:{}/", testing::serve(site));
         let browser = Browser::launch(&Launch {
             google_chrome: true,
+            cores: Some(7),
             ..Launch::default()
         })
         .unwrap();
         let mut page = browser.new_page().unwrap();
         page.goto(&site).unwrap();
         let names = json!(["Chromium", "Google Chrome"]);
-        let seen = json!([[names, names], [names, names]]);
+        let seen = json!([[names, names, 7], [names, names, 7]]);
         assert_eq!(page.evaluate("seen").unwrap(), seen);
     }
 }
