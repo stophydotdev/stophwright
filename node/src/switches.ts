@@ -52,14 +52,18 @@ const FEATURES_OFF = [
 /** Parts of the toolbar that take a renderer of their own, off where nobody sees the window. */
 const UNSEEN_TOOLBAR = ["WebUIOmniboxPopup", "WebUIReloadButton"];
 
-/**
- * A window whose page area is 1280 by 720, the size of Playwright's default viewport. Windows counts
- * an unseen border of 8 pixels at the sides and the bottom.
- */
-const WINDOW = `--window-size=${process.platform === "win32" ? "1296,815" : "1280,807"}`;
-
 /** A common desktop screen with a taskbar. Headless Chromium's own is 800 by 600. */
 const SCREEN = "--screen-info={0,0 1920x1080 workAreaBottom=48}";
+
+/** All of `SCREEN` but its taskbar, as in a maximized window. Its page is 1920 by 945, and on Windows
+ * 1904 by 937. */
+const WHOLE_SCREEN = "--window-size=1920,1032";
+
+/**
+ * A window for a screen of unknown size. Its page is 1280 by 713, as detection pages know 1280 by 720
+ * for Playwright's own. Windows counts an unseen border of 8 pixels at the sides and the bottom.
+ */
+const WINDOW = `--window-size=${process.platform === "win32" ? "1296,808" : "1280,800"}`;
 
 /** Asks the filter in `driver/` to take this browser. It removes the switch before the start. */
 const FILTERED = "--stophwright";
@@ -81,6 +85,6 @@ export const WEBRTC_PROXY_ONLY: readonly string[] = [
 
 export function switches({ headless }: { headless: boolean }): string[] {
   const features = headless ? [...FEATURES_OFF, ...UNSEEN_TOOLBAR] : FEATURES_OFF;
-  const window = headless ? [WINDOW, SCREEN] : [WINDOW];
+  const window = headless ? [WHOLE_SCREEN, SCREEN] : [WINDOW];
   return [FILTERED, NOT_AUTOMATED, `--disable-features=${features.join(",")}`, ...window];
 }

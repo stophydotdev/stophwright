@@ -4,7 +4,7 @@ import { readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { test as it } from "node:test";
+import { test as it, mock } from "node:test";
 
 import { chromium, type Page } from "stophwright";
 
@@ -22,6 +22,9 @@ async function inPage(run: (page: Page) => Promise<void>): Promise<void> {
     await browser.close();
   }
 }
+
+/** Resolves after the timer of `/noisy` ran, however slow the machine: it was set first, for as long. */
+const quiet = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
 
 it("an exposed function is all that a page gets", needsBrowser, () =>
   inPage(async (page) => {
@@ -56,7 +59,7 @@ it("going back shows the page as it was left", needsBrowser, () =>
 
 it("a listener does not keep a script from reading past messages", needsBrowser, () =>
   inPage(async (page) => {
-    await page.waitForTimeout(300);
+    await quiet(page);
     page.on("console", String);
     const messages = await page.consoleMessages();
     assert.deepEqual(
@@ -71,7 +74,7 @@ it(
   needsBrowser,
   async () => {
     await inPage(async (page) => {
-      await page.waitForTimeout(300);
+      await quiet(page);
       assert.deepEqual(
         (await page.consoleMessages()).map((message) => message.text()),
         ["early", "late"],
@@ -82,12 +85,13 @@ it(
       );
     });
     await inPage(async (page) => {
-      await page.waitForTimeout(300);
+      await quiet(page);
       const heard: string[] = [];
       page.on("pageerror", (error) => heard.push(error.message));
       page.on("console", (message) => heard.push(message.text()));
       await page.reload();
-      await page.waitForTimeout(300);
+      for (let tries = 0; heard.length < 3 && tries < 50; tries += 1)
+        await page.waitForTimeout(100);
       assert.deepEqual(heard, ["early", "late", "broken"]);
     });
   },
@@ -118,6 +122,33 @@ it("a browser that dies during a long answer takes nothing with it", needsBrowse
   assert.equal(await answer, "failed");
   assert.equal(await (await healthy.newPage()).evaluate("1 + 1"), 2);
   await healthy.close();
+});
+
+it("a worker that fails to answer is let go of", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { IdleWorker } = createRequire(import.meta.url)("../driver/worker.cjs");
+  const sentAfter = async (settle: (reply?: (message: object) => void) => void) => {
+    const sent: string[] = [];
+    let answer: ((message: object) => void) | undefined;
+    const pipe = {
+      forgetReplies: (sessionId: string) => sent.push(`forget ${sessionId}`),
+      send: (_: unknown, method: string, __: object, onReply?: typeof answer) => {
+        sent.push(method);
+        answer ??= onReply;
+      },
+    };
+    const worker = "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js";
+    const params = { sessionId: "S", targetInfo: { targetId: "T", url: worker } };
+    new IdleWorker(pipe).handlesEvent("Target.attachedToTarget", () => ({ params }));
+    settle(answer);
+    await new Promise(setImmediate);
+    return sent.slice(2);
+  };
+  const letGo = ["forget S", "Target.detachFromTarget"];
+  const thrown = { result: { result: { type: "object" }, exceptionDetails: {} } };
+  assert.deepEqual(await sentAfter((reply) => reply?.(thrown)), letGo);
+  assert.deepEqual(await sentAfter(() => mock.timers.tick(10_000)), letGo);
+  mock.timers.reset();
 });
 
 it("a macOS version has three numbers, as in Chromium", () => {

@@ -2,9 +2,11 @@
 //! `/proc` shows of it.
 
 use std::fs;
+use std::path::Path;
 
 use rustix::process::{Pid, WaitId, WaitIdOptions, test_kill_process, waitid};
 
+use super::cgroup::listed;
 use super::{POLL, SHUTDOWN_GRACE};
 use crate::poll;
 
@@ -48,6 +50,14 @@ pub(crate) fn pids() -> impl Iterator<Item = i32> {
 pub(crate) fn members(group: i32) -> impl Iterator<Item = i32> {
     let group = group.to_string();
     pids().filter(move |pid| stat(*pid, 2).as_deref() == Some(group.as_str()))
+}
+
+/// Every process of a browser: those its `cgroup` lists or, without one that lists its leader, those
+/// of its process group, which takes a look at every process on the machine. Google Chrome has
+/// systemd move it to another cgroup soon after it starts, and leaves its crash handlers behind.
+pub(crate) fn processes_of(group: i32, cgroup: Option<&Path>) -> Vec<i32> {
+    let listed = cgroup.and_then(listed).filter(|pids| pids.contains(&group));
+    listed.unwrap_or_else(|| members(group).collect())
 }
 
 /// Field `index` of `/proc/<pid>/stat` after the process's name, which may hold spaces: 0 is its

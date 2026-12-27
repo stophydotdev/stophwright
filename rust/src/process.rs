@@ -1,6 +1,7 @@
-//! Starting a Chromium and finding its DevTools address.
+//! Starting a Chromium and relaying its DevTools.
 
 mod cgroup;
+mod devtools;
 mod endpoint;
 mod environment;
 mod guardian;
@@ -14,7 +15,6 @@ mod tests;
 mod trim;
 mod worker;
 
-use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -34,12 +34,12 @@ use crate::net::block::Blocker;
 use crate::net::proxy::guard::Guard;
 use crate::net::proxy::{Local, Upstream};
 pub(crate) use cgroup::{CGROUPS, Cgroup, own_cgroup};
-use endpoint::wait_for_endpoint;
+use endpoint::wait_until_ready;
 use guardian::Guardian;
 pub(crate) use owned::Started;
 pub(crate) use profile::remove_profile;
 use profile::{remove_singleton, temporary};
-pub(crate) use status::{exited, kilobytes, members, runs_with, stat, wait_for_exit};
+pub(crate) use status::{exited, kilobytes, members, processes_of, runs_with, stat, wait_for_exit};
 
 pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Each check is a file read or a signal, so checking often costs little and ends the wait sooner.
@@ -68,6 +68,10 @@ fn window(chrome: &Path) -> &'static str {
         "--start-maximized"
     }
 }
+
+/// Starts `$0` with its DevTools on file descriptors 3 and 4, which is where Chromium looks, and
+/// nothing else to read or write.
+const ON_A_PIPE: &str = r#"exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null"#;
 
 /// How to start the browser.
 #[derive(Debug, Clone, Default)]
@@ -125,6 +129,10 @@ impl Browser {
     pub(crate) fn pid(&self) -> Pid {
         Pid::from_child(&self.child)
     }
+
+    pub(crate) fn cgroup(&self) -> Option<PathBuf> {
+        self.cgroup.as_ref().map(|cgroup| cgroup.path().to_owned())
+    }
 }
 
 impl Drop for Browser {
@@ -151,11 +159,9 @@ pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, Str
         .transpose()?;
     let (tail, stderr) = stderr::Tail::pipe()?;
     let (profile, owns_profile) = profile::prepared(options.launch.profile.as_deref())?;
-    let ready_file = profile.join("DevToolsActivePort");
-    fs::remove_file(&ready_file).ok();
     let relayed = relay.as_ref().map(Local::upstream);
     let proxy = relayed.as_ref().or(options.proxy.as_ref());
-    let mut command = Command::new(&chrome);
+    let mut command = Command::new("/bin/sh");
     let mut arguments = arguments(&profile, proxy);
     arguments.push(window(&chrome).to_owned());
     arguments.extend(options.launch.stock(&stock));
@@ -163,16 +169,18 @@ pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, Str
     arguments.extend(options.launch.args.iter().cloned());
     arguments.push("--no-startup-window".to_owned());
     environment::confine(&mut command)
+        .args(["-c", ON_A_PIPE])
+        .arg(&chrome)
         .args(trim::trimmed(arguments, owns_profile))
         .envs(options.launch.env())
         .envs(temporary(&profile, owns_profile))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .stderr(stderr)
         .process_group(0);
     let spawned = command.spawn();
     drop(command);
-    let child = spawned.map_err(|error| {
+    let mut child = spawned.map_err(|error| {
         if owns_profile {
             remove_profile(&profile);
         }
@@ -185,6 +193,7 @@ pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, Str
     if let Some(own) = &cgroup {
         own.adopt_group(pid);
     }
+    let pipe = child.stdin.take().zip(child.stdout.take());
     let mut browser = Browser {
         child,
         started,
@@ -197,12 +206,13 @@ pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, Str
         ws_url: String::new(),
         stock,
     };
-    match wait_for_endpoint(browser.pid(), &ready_file, stop) {
-        Ok(url) => browser.ws_url = url,
-        Err(error) => {
-            drop(browser);
-            return Err(tail.explain(error));
-        }
+    let (to, from) = pipe.ok_or("chromium's DevTools pipe is missing")?;
+    let (devtools, url) =
+        devtools::relay(to, from).map_err(|error| format!("DevTools relay: {error}"))?;
+    browser.ws_url = url;
+    if let Err(error) = wait_until_ready(browser.pid(), &devtools, stop) {
+        drop(browser);
+        return Err(tail.explain(error));
     }
     let any = Overrides::new(&browser.stock, None, None);
     let first = move |connection: &mut Connection| {
@@ -217,7 +227,7 @@ pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, Str
 /// The switches every browser starts with.
 fn arguments(profile: &Path, proxy: Option<&Upstream>) -> Vec<String> {
     let mut switches = vec![
-        "--remote-debugging-port=0".to_owned(),
+        "--remote-debugging-pipe".to_owned(),
         format!("--user-data-dir={}", profile.display()),
         "--no-first-run".to_owned(),
         "--no-default-browser-check".to_owned(),
