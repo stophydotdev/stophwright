@@ -279,7 +279,11 @@ fn screenshot(pool: &Pool) -> Result<Vec<u8>, Error> {
 }
 ```
 
+A PNG is packed for speed, so its file is larger than Playwright's, with the same pixels. For a small file, take a JPEG with `type="jpeg"` in Python or `type: "jpeg"` in Node.js.
+
 The Rust bytes are a PNG. `page.screenshot()` takes only the window.
+
+A picture is as wide as the page: 1920 pixels headless, 1904 on Windows. In Python and Node.js, set `viewport` for another size, such as Playwright's 1280 by 720.
 
 In Rust, `viewport` in `Context` or `Read` sets the size of the page. With `mobile: true` the site sees Chrome on an Android phone:
 
@@ -294,6 +298,32 @@ let read = Read {
 ```
 
 A pool blocks images, fonts and media by default. For a screenshot that shows them, make the pool with `block_heavy: false`.
+
+## Record a video
+
+In Python and Node.js, each page of a context can film itself. The file is ready once the context is closed:
+
+```python
+context = browser.new_context(
+    record_video_dir="videos", record_video_size={"width": 1280, "height": 720}
+)
+page = context.new_page()
+page.goto("https://quotes.toscrape.com")
+context.close()
+print(page.video.path())
+```
+
+```js
+const context = await browser.newContext({
+  recordVideo: { dir: "videos", size: { width: 1280, height: 720 } },
+});
+const page = await context.newPage();
+await page.goto("https://quotes.toscrape.com");
+await context.close();
+console.log(await page.video().path());
+```
+
+A video has 60 pictures a second, where Playwright's has 25. Its size is Playwright's too: 800 by 450, or your `viewport` scaled down to fit into 800 by 800. Give it another as above. Recording keeps about one CPU core busy. For smaller files, pass `record_video_fps=25` in Python or `fps: 25` in `recordVideo`.
 
 <!-- docs/guide/logins.md -->
 
@@ -340,6 +370,27 @@ await profile.close();
 ```
 
 In Rust, set `Launch::profile` for a [browser you keep yourself](https://github.com/stophydotdev/stophwright/blob/main/docs/guide/browsers.md#keep-one-browser-in-rust). A pool refuses a profile.
+
+## A profile that fits its proxy, in Python
+
+`open_profile` opens such a folder with the time zone and language of the proxy's country:
+
+```python
+from stophwright.sync_api import open_profile, sync_playwright
+
+proxy = {"server": "http://proxy.example:8080", "username": "user", "password": "pass"}
+
+with sync_playwright() as p:
+    profile = open_profile(p, "profile", proxy)
+    profile.pages[0].goto("https://quotes.toscrape.com")
+    profile.close()
+```
+
+- **The place:** it asks GeoJS, an outside service, through the proxy. It asks once, and again when the proxy's server or user name changes. Pass both `locale` and `timezone_id` to skip that.
+- **The screen:** without a window, each new profile gets one of seven common sizes and keeps it.
+- **Other options** are those of `launch_persistent_context`, and win over what it picks.
+
+Profiles on one machine still share its graphics, sound and fonts, as they do in Chrome. With `stophwright.async_api`, write `await open_profile(...)`.
 
 ## Put a session to sleep, in Rust
 
@@ -404,6 +455,8 @@ let read = Read {
 ```
 
 `http://` and `socks5://` work. Without `country`, the crate asks GeoJS, an outside service, through the proxy where it is. `no_geo: true` skips that.
+
+In Python, `open_profile` finds the place of the proxy itself and keeps it with the login. See [Staying logged in](https://github.com/stophydotdev/stophwright/blob/main/docs/guide/logins.md#a-profile-that-fits-its-proxy-in-python).
 
 ## WebRTC
 
@@ -627,7 +680,7 @@ It closes when it drops.
 
 ## Join a browser that already runs
 
-- **Rust:** `browser.cdp_url()` lets another program join yours, and `Browser::connect` joins one that runs elsewhere.
+- **Rust:** `browser.cdp_url()` lets another program join yours. In `with_page`, `page.cdp_url()` and `page.id()` lead it to the page you hold. `Browser::connect` joins one that runs elsewhere.
 - **Python and Node.js:** `connect_over_cdp()` and `connectOverCDP()` are Playwright's own, and hide nothing.
 
 Whoever has the address of a browser controls it. Keep it private.
@@ -778,11 +831,14 @@ What you may notice:
 | | Playwright | stophwright |
 |---|---|---|
 | Sandbox | off | on. As root, `launch()` fails and says so. `chromium_sandbox=False` turns it off |
-| Page size | always 1280 by 720, emulated | a real window with a page of that size, so `viewport_size` is `None` unless you set one |
+| Page size | always 1280 by 720, emulated | a real window: 1920 by 945 headless (1904 by 937 on Windows), 1280 by 713 in a visible window. `viewport_size` is `None` unless you set one |
+| Screenshots | 1280 by 720 | the size of the page above. Set `viewport` to 1280 by 720 for the same size as before |
 | Scrollbars | hidden | 15 pixels wide, in screenshots too |
+| PNG screenshots | packed small | packed for speed: the same pixels in a larger file, in less time |
 | Popups | open by themselves | need a click, as in Chrome |
 | Embedded sites | share storage across sites | have storage of their own, as in Chrome |
 | Going back | loads the page again | shows the page as you left it, as in Chrome. `go_back()` returns `None`, as there is no response, and init scripts do not run again. `args=["--disable-back-forward-cache"]` turns this off |
+| Videos | 25 pictures a second | 60, for about a fifth more CPU and a larger file. `record_video_fps=25` turns this off |
 | WebRTC | goes around a proxy and shows your own address | never does, so a page sees it gather no address. `args=["--webrtc-ip-handling-policy=default"]` turns this off |
 | `firefox`, `webkit` | start that browser | refuse, as stophwright only hides itself in a Chromium |
 
@@ -809,7 +865,7 @@ Patchright reaches into closed shadow roots. stophwright does not: Playwright's 
 - Keep one identity per login: the same proxy country, language and profile.
 - Set `locale` and `timezone_id` to match your proxy.
 - Do not set `user_agent`: it would disagree with the rest of the browser.
-- Leave `viewport` alone. A size you set is emulated on a screen of that size, which a page can notice.
+- Leave `viewport` alone, unless your script needs pictures or a layout of one size. A size you set is emulated on a screen of that size, which a page can notice, and detection pages know 1280 by 720 for Playwright's own.
 
 <!-- rust/DEPLOY.md -->
 
@@ -963,6 +1019,7 @@ Times that half, 95% and 99% of the calls stay under:
 
 - **Machine:** a cloud server with 4 cores of an Intel Xeon at 2.1 GHz, 16 GB and no graphics card, with nothing else heavy running on it.
 - **Pages:** served from the same machine, so no network and no real website.
+- **Page size:** the default of that version, 1280 by 720 for Python and Node.js. Headless it is 1920 by 945 now (1904 by 937 on Windows), which cost 3 to 12% more browser CPU, 3 to 8% of the pages per second and about 8% more memory in later tests.
 - **Rounds:** six, with the libraries taking turns: 18 launches, 252 loads one at a time, 504 loads at 8 at once and 840 calls for each library.
 - **Memory** is PSS, which counts shared memory once.
 - **Versions:** Playwright 1.65.2, Patchright 1.64.4 on PyPI and 1.65.2 on npm. The sandbox was off for all.

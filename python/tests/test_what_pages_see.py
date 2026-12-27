@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import platform
 import re
 from typing import TYPE_CHECKING, cast
 
@@ -13,7 +14,8 @@ if TYPE_CHECKING:
 
 WINDOW = """() => ({
   inner: [innerWidth, innerHeight],
-  windowFitsScreen: outerWidth <= screen.width && outerHeight <= screen.height,
+  windowFitsScreen: screenX >= 0 && screenX + outerWidth <= screen.availWidth
+    && screenY >= 0 && screenY + outerHeight <= screen.availHeight,
   frame: outerHeight > innerHeight && [0, 16].includes(outerWidth - innerWidth),
   screen: [screen.width, screen.height, screen.availHeight],
   scrollbar: innerWidth - document.documentElement.clientWidth,
@@ -21,7 +23,7 @@ WINDOW = """() => ({
   headless: /Headless/.test(navigator.userAgent),
 })"""
 DESKTOP = {
-    "inner": [1280, 720],
+    "inner": [1904, 937] if platform.system() == "Windows" else [1920, 945],
     "windowFitsScreen": True,
     "frame": True,
     "screen": [1920, 1080, 1032],
@@ -220,12 +222,15 @@ def test_a_site_embedded_in_another_gets_its_own_storage(site: str) -> None:
 def test_the_callers_viewport_and_switches_win(site: str, args: list[str]) -> None:
     with sync_playwright() as p:
         browser = p.chromium.launch(args=args)
+        usual = browser.new_page(viewport={"width": 1280, "height": 720})
+        assert usual.evaluate("[innerWidth, innerHeight, screen.width]") == [1280, 720, 1280]
+        assert usual.evaluate("outerWidth >= innerWidth && outerHeight > innerHeight")
         page = browser.new_page(viewport={"width": 800, "height": 600})
         page.goto(site)
         assert page.viewport_size == {"width": 800, "height": 600}
         assert cast("int", page.evaluate("innerWidth")) == 800
         page = browser.new_page()
-        assert cast("int", page.evaluate("outerWidth")) in ({900} if args else {1280, 1296})
+        assert cast("int", page.evaluate("outerWidth")) == (900 if args else 1920)
         page.set_viewport_size({"width": 700, "height": 500})
         assert cast("int", page.evaluate("innerWidth")) == 700
         browser.close()

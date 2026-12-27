@@ -66,6 +66,16 @@ def test_only_a_context_with_no_size_of_its_own_uses_the_real_window() -> None:
         assert context_options(sized) == sized
 
 
+@pytest.mark.parametrize(("own", "fps"), [({}, 60), ({"record_video_fps": 25}, 25)])
+def test_a_video_has_60_pictures_a_second_unless_the_caller_chose(
+    own: dict[str, object], fps: int
+) -> None:
+    films: dict[str, object] = {"record_video_dir": "/films", **own}
+    assert context_options(films)["record_video_fps"] == fps
+    sized = {**films, "viewport": {"width": 1, "height": 1}}
+    assert context_options(sized) == {**sized, "record_video_fps": fps}
+
+
 def test_a_sandbox_failure_names_the_opt_out_unless_the_caller_took_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

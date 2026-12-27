@@ -24,9 +24,9 @@ pub(crate) struct Stock {
 
 impl Stock {
     /// For the browser at `chrome`, which blocks what `blocker` says. It hides that it is headless,
-    /// unless its version cannot be read.
+    /// unless its version cannot be read or the browser does so itself.
     pub(crate) fn of(chrome: &Path, blocker: Option<Arc<Blocker>>) -> Self {
-        let version = version::of(chrome);
+        let version = version::of(chrome).filter(|version| !version.hides_itself());
         Self {
             agent: version.map(|version| Arc::new(Agent::of(&version))),
             blocker,

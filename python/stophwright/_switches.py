@@ -57,14 +57,21 @@ of a new profile.
 UNSEEN_TOOLBAR = ("WebUIOmniboxPopup", "WebUIReloadButton")
 """Parts of the toolbar that take a renderer of their own, off where nobody sees the window."""
 
-WINDOW = f"--window-size={'1296,815' if platform.system() == 'Windows' else '1280,807'}"
-"""A window whose page area is 1280 by 720, the size of Playwright's default viewport.
-
-Windows counts an unseen border of 8 pixels at the sides and the bottom.
-"""
-
 SCREEN = "--screen-info={0,0 1920x1080 workAreaBottom=48}"
 """A common desktop screen with a taskbar. Headless Chromium's own is 800 by 600."""
+
+WHOLE_SCREEN = "--window-size=1920,1032"
+"""All of ``SCREEN`` but its taskbar, as in a maximized window.
+
+Its page is 1920 by 945, and on Windows 1904 by 937.
+"""
+
+WINDOW = f"--window-size={'1296,808' if platform.system() == 'Windows' else '1280,800'}"
+"""A window for a screen of unknown size.
+
+Its page is 1280 by 713, as detection pages know 1280 by 720 for Playwright's own. Windows counts an
+unseen border of 8 pixels at the sides and the bottom.
+"""
 
 FILTERED = "--stophwright"
 """Asks the filter in ``driver/`` to take this browser. It removes the switch before the start."""
@@ -88,6 +95,5 @@ def switches(*, headless: bool) -> list[str]:
         FILTERED,
         NOT_AUTOMATED,
         f"--disable-features={','.join(features)}",
-        WINDOW,
-        *([SCREEN] if headless else []),
+        *([WHOLE_SCREEN, SCREEN] if headless else [WINDOW]),
     ]
