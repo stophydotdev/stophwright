@@ -60,7 +60,7 @@ jobs:
 
   tag:
     needs: [version, test-python, test-node, test-rust]
-    if: ${{ !cancelled() && contains(needs.version.outputs.*, 'true') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !needs.version.outputs.ref }}
+    if: ${{ !cancelled() && (needs.test-python.result == 'success' || needs.test-node.result == 'success' || needs.test-rust.result == 'success') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !needs.version.outputs.ref }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
