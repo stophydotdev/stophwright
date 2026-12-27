@@ -30,7 +30,7 @@ jobs:
           tagged=$(git ls-remote --tags origin "refs/tags/v$version")
           {
             echo "tag=v$version"
-            echo "ref=${tagged:+v$version}"
+            echo "ref=${tagged:+refs/tags/v$version}"
           } >> "$GITHUB_OUTPUT"
           python3 .github/unpublished.py "$version" >> "$GITHUB_OUTPUT"
 
@@ -60,7 +60,7 @@ jobs:
 
   tag:
     needs: [version, test-python, test-node, test-rust]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !needs.version.outputs.ref }}
+    if: ${{ !cancelled() && contains(needs.version.outputs.*, 'true') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !needs.version.outputs.ref }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -84,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.version.outputs.tag }}
+          ref: refs/tags/${{ needs.version.outputs.tag }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
@@ -107,7 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.version.outputs.tag }}
+          ref: refs/tags/${{ needs.version.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -128,7 +128,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.version.outputs.tag }}
+          ref: refs/tags/${{ needs.version.outputs.tag }}
           persist-credentials: false
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
