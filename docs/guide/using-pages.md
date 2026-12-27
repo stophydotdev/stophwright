@@ -81,6 +81,4 @@ let read = Read {
 };
 ```
 
-A phone's screenshot has 2.625 pixels for each CSS pixel, so this one is 1082 wide.
-
 A pool blocks images, fonts and media by default. For a screenshot that shows them, make the pool with `block_heavy: false`.

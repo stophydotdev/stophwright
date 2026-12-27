@@ -10,7 +10,6 @@ use crate::browser::stock::Agent;
 use crate::cdp::{Connection, field};
 use crate::error::{Error, ErrorKind, Result};
 
-const PHONE_SCALE: f64 = 2.625;
 const DESKTOP: (u32, u32) = (1920, 1080);
 
 /// The size of a page, and whether a phone shows it.
@@ -21,11 +20,11 @@ pub struct Viewport {
     /// The height in CSS pixels.
     pub height: u32,
     /// Shows the page as Chrome does on a Pixel 8, whose screen is 412 by 915: a touch screen of
-    /// this size, 2.625 physical pixels for each CSS pixel, and the user agent and client hints of
-    /// that phone with the browser's own version.
+    /// this size, and the user agent and client hints of that phone with the browser's own version.
     ///
-    /// Chromium draws an iframe of another site 2.625 times too small there, and can show the
-    /// desktop's screen to its first script. Shared and service workers keep the desktop's
+    /// The screen keeps one physical pixel for each CSS pixel, where a Pixel 8 has 2.625: Chromium
+    /// would draw every iframe of another site that much too small. It can show the desktop's
+    /// screen to the first script of such an iframe. Shared and service workers keep the desktop's
     /// `navigator.userAgent`, and every worker its `navigator.platform`.
     pub mobile: bool,
 }
@@ -62,7 +61,7 @@ impl Viewport {
         } else {
             ("portraitPrimary", 0)
         };
-        let phone = json!({"width": width, "height": height, "deviceScaleFactor": PHONE_SCALE,
+        let phone = json!({"width": width, "height": height, "deviceScaleFactor": 1,
             "mobile": true, "screenWidth": width, "screenHeight": height,
             "screenOrientation": {"type": held, "angle": angle}});
         let touch = json!({"enabled": true, "maxTouchPoints": 5});

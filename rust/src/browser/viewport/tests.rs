@@ -95,7 +95,7 @@ fn a_mobile_viewport_is_a_phone_to_the_server_and_to_every_script() {
     );
 
     page.goto(&site).unwrap();
-    let seen = json!([true, "Linux armv81", 5, true, 412, 915, 2.625]);
+    let seen = json!([true, "Linux armv81", 5, true, 412, 915, 1]);
     assert_eq!(page.evaluate("page").unwrap(), seen);
     let frame = page.evaluate("frame").unwrap();
     assert_eq!(
@@ -103,10 +103,10 @@ fn a_mobile_viewport_is_a_phone_to_the_server_and_to_every_script() {
         seen.as_array().unwrap()[..4]
     );
     assert_eq!(page.evaluate("size").unwrap(), json!([412, 915]));
-    assert_eq!(size(&page.screenshot_full().unwrap()), [1082, 7875]);
-    assert_eq!(size(&page.screenshot().unwrap()), [1082, 2402]);
+    assert_eq!(size(&page.screenshot_full().unwrap()), [412, 3000]);
+    assert_eq!(size(&page.screenshot().unwrap()), [412, 915]);
     let after = page.evaluate("[innerWidth, innerHeight, devicePixelRatio]");
-    assert_eq!(after.unwrap(), json!([412, 915, 2.625]));
+    assert_eq!(after.unwrap(), json!([412, 915, 1]));
 }
 
 #[test]

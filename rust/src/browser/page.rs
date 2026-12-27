@@ -210,8 +210,7 @@ impl Page<'_> {
         navigate::screenshot(&mut connection, &self.attached, true).map(|(png, _)| png)
     }
 
-    /// Captures the viewport as PNG bytes, 2.625 pixels for each CSS pixel in a mobile
-    /// [`crate::Viewport`].
+    /// Captures the viewport as PNG bytes.
     ///
     /// # Errors
     /// Returns an error if the browser cannot capture the viewport.
