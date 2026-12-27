@@ -139,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cgroup_that_does_not_answer_leaves_the_process_group_to_list() {
+    fn a_cgroup_without_the_leader_leaves_the_process_group_to_list() {
         let mut leader = Command::new("sleep")
             .arg("60")
             .process_group(0)
@@ -152,13 +152,17 @@ mod tests {
         std::fs::write(empty.join("cgroup.procs"), "").unwrap();
         let nobody = processes_of(group, Some(&empty));
         std::fs::write(empty.join("cgroup.procs"), "1\n2\n").unwrap();
+        let left = processes_of(group, Some(&empty));
+        std::fs::write(empty.join("cgroup.procs"), format!("{group}\n1\n")).unwrap();
         let two = processes_of(group, Some(&empty));
         let without = processes_of(group, None);
         std::fs::remove_dir_all(&empty).unwrap();
         leader.kill().unwrap();
         leader.wait().unwrap();
-        assert_eq!([unread, nobody, without], [[group], [group], [group]]);
-        assert_eq!(two, [1, 2]);
+        for fallen_back in [unread, nobody, left, without] {
+            assert_eq!(fallen_back, [group]);
+        }
+        assert_eq!(two, [group, 1]);
     }
 
     #[test]
