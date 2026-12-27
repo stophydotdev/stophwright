@@ -13,6 +13,7 @@ pub(crate) mod navigate;
 mod page;
 pub(crate) mod stock;
 pub(crate) mod tab;
+pub(crate) mod viewport;
 pub(crate) mod workers;
 
 use std::path::Path;
@@ -27,6 +28,7 @@ pub use caps::Caps;
 pub use context::{BrowserContext, Context};
 pub use launch::Launch;
 pub use page::{Page, Response};
+pub use viewport::Viewport;
 
 /// Starts a headless browser: the one `STOPHWRIGHT_CHROME` names, else the installed Chromium.
 ///

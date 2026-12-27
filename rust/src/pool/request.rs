@@ -4,6 +4,7 @@ use std::fmt;
 use std::time::Duration;
 
 use super::Filter;
+use crate::browser::Viewport;
 use crate::net::proxy::{self, Bytes};
 use crate::read::{Loaded, Until};
 use crate::state::State;
@@ -23,6 +24,8 @@ pub struct Read {
     /// The time zone. `None` takes the zone of the capital of `country`, or, with no
     /// country either, the one the proxy's exit reports, looked up through the proxy.
     pub timezone: Option<String>,
+    /// The size of the page, and whether a phone shows it, as [`crate::Context::viewport`] takes it.
+    pub viewport: Option<Viewport>,
     /// Skips the exit lookup, as [`crate::Context::no_geo`] does.
     pub no_geo: bool,
     /// How long the whole read may take, the wait for a browser and for memory included.
@@ -44,6 +47,7 @@ impl fmt::Debug for Read {
             .field("country", &self.country)
             .field("locale", &self.locale)
             .field("timezone", &self.timezone)
+            .field("viewport", &self.viewport)
             .field("no_geo", &self.no_geo)
             .field("deadline", &self.deadline)
             .field("state", &self.state)
@@ -61,6 +65,7 @@ impl Default for Read {
             country: None,
             locale: None,
             timezone: None,
+            viewport: None,
             no_geo: false,
             deadline: Duration::from_secs(60),
             state: false,

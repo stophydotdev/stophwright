@@ -21,6 +21,7 @@ impl PageOptions {
                 .locale
                 .clone()
                 .or_else(|| country.as_deref().map(locale)),
+            viewport: read.viewport,
             no_geo: read.no_geo,
             ..Context::default()
         };

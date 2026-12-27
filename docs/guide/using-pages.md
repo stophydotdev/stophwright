@@ -73,6 +73,18 @@ The Rust bytes are a PNG. `page.screenshot()` takes only the window.
 
 A picture is as wide as the page: 1920 pixels headless, 1904 on Windows. In Python and Node.js, set `viewport` for another size, such as Playwright's 1280 by 720.
 
+In Rust, `viewport` in `Context` or `Read` sets the size of the page. With `mobile: true` the site sees Chrome on an Android phone with a screen of that size. A page made only for desktops still lays itself out wider there, as on a real phone:
+
+```rust,no_run
+use stophwright::{Read, Viewport};
+
+let read = Read {
+    url: "https://example.com".to_owned(),
+    viewport: Some(Viewport { width: 412, height: 915, mobile: true }),
+    ..Read::default()
+};
+```
+
 A pool blocks images, fonts and media by default. For a screenshot that shows them, make the pool with `block_heavy: false`.
 
 ## Record a video
