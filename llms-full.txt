@@ -919,7 +919,7 @@ Do not pass `--no-sandbox` for pages you do not trust.
 
 ## Where Chromium cannot run
 
-Keep the browser on a machine that can run it. Put its `cdp_url()` behind a `wss://` address that checks who asks, and call `Browser::connect` from your code.
+Keep the browser on a machine that can run it. Put its `cdp_url()` behind a `wss://` address that checks who asks, keep the path of the URL secret, and call `Browser::connect` from your code.
 
 ## Fly.io
 
