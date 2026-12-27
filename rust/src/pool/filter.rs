@@ -5,7 +5,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::error::{Error, ErrorKind, Result};
-use crate::net::proxy::guard::{Allow, Guard, Refusals};
+use crate::net::proxy::guard::{Allow, Guard, Others, Refusals, within};
+use crate::net::proxy::{Upstream, shown};
 
 /// Which connections a pooled context's pages may open.
 ///
@@ -23,9 +24,30 @@ pub struct Filter {
     pub name_to_proxy: bool,
     /// Asked about every connection, with its host and port: `false` refuses it.
     pub allow: Option<Allow>,
+    /// Sends what other sites serve a page, such as images and ads, through a proxy of its own.
+    pub split: Option<Split>,
     /// Addresses a test treats as public, as its servers run on this machine.
     #[cfg(test)]
     pub(crate) public_too: Vec<std::net::SocketAddr>,
+}
+
+/// Which proxy a context's connections take: `sites` and their subdomains the context's own, and
+/// every other host `others`. Without a proxy of its own, a context ignores it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Split {
+    /// Domains such as `example.com`, in lowercase.
+    pub sites: Vec<String>,
+    /// The proxy for every other host: `http://user:pass@host:port` or `socks5://...`.
+    pub others: String,
+}
+
+impl fmt::Debug for Split {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Split")
+            .field("sites", &self.sites)
+            .field("others", &shown(&self.others))
+            .finish()
+    }
 }
 
 impl fmt::Debug for Filter {
@@ -34,6 +56,7 @@ impl fmt::Debug for Filter {
             .field("public_only", &self.public_only)
             .field("name_to_proxy", &self.name_to_proxy)
             .field("allow", &self.allow.is_some())
+            .field("split", &self.split)
             .finish_non_exhaustive()
     }
 }
@@ -72,21 +95,25 @@ impl Filter {
         self.public_only || self.allow.is_some()
     }
 
-    pub(super) fn guard(&self) -> Guard {
-        Guard {
+    pub(super) fn guard(&self) -> Result<Guard> {
+        let others = |split: &Split| {
+            let proxy = Upstream::parse(&split.others);
+            let proxy = proxy.map_err(|error| Error::new(ErrorKind::Usage, error))?;
+            Ok(Others {
+                sites: split.sites.clone(),
+                proxy,
+            })
+        };
+        Ok(Guard {
             public_only: self.public_only,
             name_to_proxy: self.name_to_proxy,
             allow: self.allow.clone(),
+            others: self.split.as_ref().map(others).transpose()?,
             refusals: Refusals::default(),
             #[cfg(test)]
             public_too: self.public_too.clone(),
-        }
+        })
     }
-}
-
-fn within(host: &str, site: &str) -> bool {
-    let above = host.strip_suffix(site);
-    above.is_some_and(|above| above.is_empty() || above.ends_with('.'))
 }
 
 pub(crate) fn loadable(url: &str, web_only: bool) -> Result<()> {

@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use crate::browser::Context;
 use crate::error::{Error, ErrorKind};
-use crate::pool::Filter;
-use crate::pool::{Pool, Read, Settings};
+use crate::pool::{Filter, PageOptions, Pool, Read, Settings, Split};
 use crate::session::Parked;
 use crate::testing;
+use crate::testing::proxies::{PASSWORD, Proxy, USER};
 
 const SECONDS: Duration = Duration::from_secs(20);
 
@@ -94,4 +94,49 @@ fn reads_and_wakes_refuse_a_private_target_or_a_redirect_to_one_and_load_a_publi
         0,
         "a page reached this machine"
     );
+}
+
+#[test]
+fn a_split_keeps_a_site_on_its_proxy_and_sends_every_other_host_through_another() {
+    let html = "<!doctype html><script>const seen = Promise.allSettled(\
+        ['http://api.shop.test/', 'http://cdn.test/', 'http://notshop.test/']\
+        .map(url => fetch(url, {mode: 'no-cors'})))</script>";
+    let origin = testing::listen(move |mut stream| {
+        let lines = BufReader::new(&stream).lines().map_while(Result::ok);
+        lines.take_while(|line| !line.is_empty()).for_each(drop);
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close";
+        let answer = format!("{head}\r\nContent-Length: {}\r\n\r\n{html}", html.len());
+        stream.write_all(answer.as_bytes()).ok();
+    });
+    let [own, others] = [Proxy::http(origin), Proxy::socks5(origin)];
+    let options = PageOptions {
+        context: Context {
+            proxy: Some(own.url(USER, PASSWORD)),
+            timezone: Some("America/New_York".to_owned()),
+            ..Context::default()
+        },
+        filter: Filter {
+            split: Some(Split {
+                sites: vec!["shop.test".to_owned()],
+                others: others.url(USER, PASSWORD),
+            }),
+            ..Filter::default()
+        },
+    };
+    let shown = format!("{:?}", options.filter);
+    assert!(shown.contains("shop.test") && !shown.contains(PASSWORD));
+    let pool = Pool::new(Settings::default());
+    pool.with_page(SECONDS, &options, |page| {
+        page.goto("http://www.shop.test/")?;
+        page.evaluate("seen.then(() => true)")
+    })
+    .unwrap();
+    let through = |proxy: &Proxy| {
+        let mut targets = proxy.targets();
+        targets.sort();
+        targets.dedup();
+        targets
+    };
+    assert_eq!(through(&own), ["api.shop.test:80", "www.shop.test:80"]);
+    assert_eq!(through(&others), ["cdn.test:80", "notshop.test:80"]);
 }

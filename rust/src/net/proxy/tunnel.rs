@@ -73,7 +73,8 @@ fn open_until(
     checked: Option<&[SocketAddr]>,
 ) -> io::Result<(TcpStream, Vec<u8>)> {
     let cut = || resolved.tunnels.is_cut();
-    let Some(upstream) = &resolved.upstream else {
+    let other = resolved.guard.other_proxy(host);
+    let Some(upstream) = resolved.upstream.as_ref().map(|own| other.unwrap_or(own)) else {
         let stream = dial_any(checked.unwrap_or_default(), until, &cut)?;
         held.add(&stream)?;
         stream.set_nodelay(true)?;
@@ -110,7 +111,9 @@ fn through(
         cut: &cut,
     };
     let reach = || reach::reach_proxy(upstream, until, worker);
-    let stream = resolved.ahead.take().map_or_else(reach, Ok)?;
+    let own = resolved.upstream.as_ref() == Some(upstream);
+    let ahead = own.then(|| resolved.ahead.take()).flatten();
+    let stream = ahead.map_or_else(reach, Ok)?;
     held.add(&stream)?;
     handshake(resolved, upstream, (host, port), (stream, until)).inspect_err(|_| held.forget_last())
 }
