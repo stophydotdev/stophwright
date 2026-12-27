@@ -48,6 +48,8 @@ fn from_a_stranger(url: String) -> Read {
 
 It refuses private and local addresses, after redirects and for every image and script too. A refused page fails with `ErrorKind::Refused`.
 
+Through a proxy, the proxy gets the address that was checked. If yours turns addresses down, set `name_to_proxy: true` on the filter: it then gets the name after the same check. It looks the name up again, so a hostile name can still lead into the proxy's own network, never into yours.
+
 `Filter::public().only(["example.com"])` allows only the sites you name and their subdomains. Name the sites a page's scripts come from as well.
 
 Python and Node.js have no such filter. Run the browser where it cannot reach your network.

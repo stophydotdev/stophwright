@@ -40,6 +40,7 @@ impl PageOptions {
         let asked = asked && self.filter.public_too == other.filter.public_too;
         asked
             && self.filter.public_only == other.filter.public_only
+            && self.filter.name_to_proxy == other.filter.name_to_proxy
             && self.context == other.context
     }
 

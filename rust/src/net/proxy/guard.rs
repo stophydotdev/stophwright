@@ -20,6 +20,8 @@ pub type Allow = Arc<dyn Fn(&str, u16) -> bool + Send + Sync>;
 pub(crate) struct Guard {
     /// Refuses a target that is, or resolves to, an address that is not public.
     pub(crate) public_only: bool,
+    /// Gives a proxy the name of a target that passed, not the addresses it was checked by.
+    pub(crate) name_to_proxy: bool,
     /// Refuses a target it answers `false` for.
     pub(crate) allow: Option<Allow>,
     /// What it refused, for the errors of the pages it checks.
@@ -39,7 +41,8 @@ impl Guard {
     ///
     /// A tunnel connects to, or asks its proxy for, exactly an address checked here, so a name that
     /// resolves again to another address cannot slip past. `None`, only through a proxy when
-    /// nothing asks for public addresses, says to ask the proxy for the name itself.
+    /// nothing asks for public addresses or `name_to_proxy` is on, says to ask the proxy for the
+    /// name itself.
     pub(crate) fn admit(
         &self,
         (host, port): (&str, u16),
@@ -62,7 +65,7 @@ impl Guard {
         if self.public_only && !addresses.iter().all(|address| self.public(*address)) {
             return Err(self.record(&host, refused("the filter allows only public addresses")));
         }
-        Ok(Some(addresses))
+        Ok((!(proxied && self.name_to_proxy)).then_some(addresses))
     }
 
     fn record(&self, host: &str, refusal: io::Error) -> io::Error {
@@ -239,6 +242,14 @@ mod tests {
         guard
             .admit(("1.1.1.1", 0), (false, soon()), worker())
             .unwrap_err();
+        let named = Guard {
+            name_to_proxy: true,
+            ..guard
+        };
+        let admit = |host, proxied| named.admit((host, 443), (proxied, soon()), worker());
+        assert_eq!(admit("1.1.1.1", true).unwrap(), None);
+        assert!(admit("1.1.1.1", false).unwrap().is_some());
+        admit("localhost", true).unwrap_err();
         let open = Guard::default();
         assert!(
             open.admit(("unresolvable.invalid", 80), (true, soon()), worker())
