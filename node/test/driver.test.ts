@@ -23,6 +23,9 @@ async function inPage(run: (page: Page) => Promise<void>): Promise<void> {
   }
 }
 
+/** Resolves after the timer of `/noisy` ran, however slow the machine: it was set first, for as long. */
+const quiet = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+
 it("an exposed function is all that a page gets", needsBrowser, () =>
   inPage(async (page) => {
     const names = () => page.evaluate(() => Object.getOwnPropertyNames(window));
@@ -56,7 +59,7 @@ it("going back shows the page as it was left", needsBrowser, () =>
 
 it("a listener does not keep a script from reading past messages", needsBrowser, () =>
   inPage(async (page) => {
-    await page.waitForTimeout(300);
+    await quiet(page);
     page.on("console", String);
     const messages = await page.consoleMessages();
     assert.deepEqual(
@@ -71,7 +74,7 @@ it(
   needsBrowser,
   async () => {
     await inPage(async (page) => {
-      await page.waitForTimeout(300);
+      await quiet(page);
       assert.deepEqual(
         (await page.consoleMessages()).map((message) => message.text()),
         ["early", "late"],
@@ -82,12 +85,13 @@ it(
       );
     });
     await inPage(async (page) => {
-      await page.waitForTimeout(300);
+      await quiet(page);
       const heard: string[] = [];
       page.on("pageerror", (error) => heard.push(error.message));
       page.on("console", (message) => heard.push(message.text()));
       await page.reload();
-      await page.waitForTimeout(300);
+      for (let tries = 0; heard.length < 3 && tries < 50; tries += 1)
+        await page.waitForTimeout(100);
       assert.deepEqual(heard, ["early", "late", "broken"]);
     });
   },

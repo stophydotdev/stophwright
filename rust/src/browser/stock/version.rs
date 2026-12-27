@@ -16,7 +16,7 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 const RECHECK: Duration = Duration::from_millis(2);
 const SMALLEST_BROWSER: u64 = 50_000_000;
 
-/// The brand a page sees, and a version such as `159.0.8154.112`.
+/// The brand a page sees, or `Stophium`, and a version such as `159.0.8154.112`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Version {
     pub(super) brand: &'static str,
@@ -92,6 +92,15 @@ fn answer(chrome: &Path) -> Option<String> {
     Some(said)
 }
 
+const STOPHIUM: &str = "Stophium";
+
+impl Version {
+    /// Stophium names itself as Google Chrome and hides that it is headless, in every target.
+    pub(super) fn hides_itself(&self) -> bool {
+        self.brand == STOPHIUM
+    }
+}
+
 /// Google's test builds say `Google Chrome for Testing` here and `Chromium` to a page.
 fn parsed(said: &str) -> Option<Version> {
     let full = said.split_whitespace().find(|word| {
@@ -99,11 +108,17 @@ fn parsed(said: &str) -> Option<Version> {
         parts.clone().count() == 4 && parts.into_iter().all(|part| part.parse::<u32>().is_ok())
     })?;
     let chrome = said.contains("Google Chrome") && !said.contains("for Testing");
-    let known = chrome || said.contains("Chrom");
-    known.then(|| Version {
-        brand: if chrome { "Google Chrome" } else { "Chromium" },
-        full: full.to_owned(),
-    })
+    let brand = if said.starts_with(STOPHIUM) {
+        STOPHIUM
+    } else if chrome {
+        "Google Chrome"
+    } else if said.contains("Chrom") {
+        "Chromium"
+    } else {
+        return None;
+    };
+    let full = full.to_owned();
+    Some(Version { brand, full })
 }
 
 #[cfg(test)]
@@ -120,9 +135,12 @@ mod tests {
             ("Google Chrome for Testing 159.0.8154.112 \n", "Chromium"),
             ("Chromium 159.0.8154.112 built on Debian", "Chromium"),
             ("Google Chrome 159.0.8154.112", "Google Chrome"),
+            ("Stophium 159.0.8154.112 \n", "Stophium"),
         ] {
             let full = "159.0.8154.112".to_owned();
-            assert_eq!(parsed(said), Some(Version { brand, full }), "{said}");
+            let version = Version { brand, full };
+            assert_eq!(version.hides_itself(), brand == "Stophium");
+            assert_eq!(parsed(said), Some(version), "{said}");
         }
         assert_eq!(parsed("Mozilla Firefox 150.0"), None);
         assert_eq!(of("/bin/false".as_ref()), None);
