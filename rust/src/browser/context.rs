@@ -16,8 +16,9 @@ use serde_json::json;
 
 use crate::browser::Browser;
 use crate::browser::blank::Ready;
-use crate::browser::emulate::{Emulation, Watching};
+use crate::browser::emulate::{Emulation, Shown, Watching};
 use crate::browser::tab::Tab;
+use crate::browser::viewport::Viewport;
 use crate::cdp::{Connection, field};
 use crate::error::{Error, ErrorKind, Result};
 use crate::net::challenge::CLEARS_WITHIN;
@@ -48,6 +49,10 @@ pub struct Context {
     /// With a proxy and neither this nor `timezone` given, the country of the proxy's exit
     /// picks it; with `timezone` given, the browser's own language stays.
     pub locale: Option<String>,
+    /// The size of the context's pages, and whether a phone shows them. A maximized desktop window
+    /// when `None`. The request for a service worker's own script still carries the desktop's user
+    /// agent.
+    pub viewport: Option<Viewport>,
     /// Skips the exit lookup that matches the time zone and language to the proxy, which asks
     /// `GeoJS`, an outside service, through that proxy.
     pub no_geo: bool,
@@ -62,6 +67,7 @@ impl fmt::Debug for Context {
             .field("proxy", &self.proxy.as_deref().map(proxy::shown))
             .field("timezone", &self.timezone)
             .field("locale", &self.locale)
+            .field("viewport", &self.viewport)
             .field("no_geo", &self.no_geo)
             .field("challenge_wait", &self.challenge_wait)
             .finish_non_exhaustive()
@@ -118,6 +124,9 @@ impl Browser {
         let upstream = upstream
             .map(|upstream| pinned(upstream, &guard, lookup_for))
             .transpose()?;
+        let viewport = context.viewport;
+        let phone = viewport.map(|viewport| viewport.agent(&mut self.connection.clone()));
+        let phone = phone.transpose()?.flatten();
         let (mut timezone, mut locale) = (context.timezone, context.locale);
         let lookup = Lookup::geojs();
         let target = lookup.target().filter(|_| upstream.is_some());
@@ -138,10 +147,15 @@ impl Browser {
         let server = relay.as_ref().map(|relay| relay.upstream().server());
         let bypass = relayed.then_some("<-loopback>");
         let id = create(&mut self.connection.clone(), (server.as_deref(), bypass))?;
-        let shown = (locale.as_deref(), timezone.as_deref());
+        let shown = Shown {
+            locale: locale.as_deref(),
+            timezone: timezone.as_deref(),
+            viewport: context.viewport,
+            phone,
+        };
         Ok(BrowserContext {
             browser: self,
-            emulation: Emulation::new(&self.stock, &id, shown),
+            emulation: Emulation::new(&self.stock, &id, &shown),
             id,
             challenge_wait: context.challenge_wait.unwrap_or(CLEARS_WITHIN),
             last: RefCell::new(None),

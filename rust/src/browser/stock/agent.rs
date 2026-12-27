@@ -19,7 +19,7 @@ const ORDERS_OF_THREE: [[usize; 3]; 6] = [
 #[derive(Debug)]
 pub(crate) struct Agent {
     pub(crate) name: String,
-    hints: Value,
+    params: Value,
 }
 
 impl Agent {
@@ -52,11 +52,38 @@ impl Agent {
             "wow64": false,
             "formFactors": ["Desktop"],
         });
-        Self { name, hints }
+        let params = json!({"userAgent": name, "userAgentMetadata": hints});
+        Self { name, params }
+    }
+
+    /// Google Chrome of the same version on a Pixel 8. Every Android phone sends `Android 10; K` and
+    /// says that its processor is a `Linux armv81`, and none names its architecture.
+    pub(crate) fn phone(version: &str) -> Self {
+        let major = version.split('.').next().unwrap_or_default();
+        let name = format!(
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) \
+             Chrome/{major}.0.0.0 Mobile Safari/537.36"
+        );
+        let hints = json!({
+            "brands": brands("Google Chrome", major, major),
+            "fullVersionList": brands("Google Chrome", major, version),
+            "fullVersion": version,
+            "platform": "Android",
+            "platformVersion": "16.0.0",
+            "architecture": "",
+            "bitness": "",
+            "model": "Pixel 8",
+            "mobile": true,
+            "wow64": false,
+            "formFactors": ["Mobile"],
+        });
+        let params =
+            json!({"userAgent": name, "platform": "Linux armv81", "userAgentMetadata": hints});
+        Self { name, params }
     }
 
     pub(super) fn params(&self) -> Value {
-        json!({"userAgent": self.name, "userAgentMetadata": self.hints})
+        self.params.clone()
     }
 }
 

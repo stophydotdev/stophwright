@@ -198,8 +198,9 @@ impl Page<'_> {
         ran.unwrap_or_else(|| read::by_visitor(&mut connection, tab, script))
     }
 
-    /// Captures the whole page, past the viewport too, as PNG bytes. A very long page can pass
-    /// [`crate::Caps::message`] and fail with `too_large`.
+    /// Captures the whole page, past the viewport too, as PNG bytes, without the scrollbar and at the
+    /// scale of [`Page::screenshot`]. A very long page can pass [`crate::Caps::message`] and fail
+    /// with `too_large`.
     ///
     /// # Errors
     /// Returns an error if the browser cannot capture the page.
@@ -209,7 +210,8 @@ impl Page<'_> {
         navigate::screenshot(&mut connection, &self.attached, true).map(|(png, _)| png)
     }
 
-    /// Captures the viewport as PNG bytes.
+    /// Captures the viewport as PNG bytes, 2.625 pixels for each CSS pixel in a mobile
+    /// [`crate::Viewport`].
     ///
     /// # Errors
     /// Returns an error if the browser cannot capture the viewport.

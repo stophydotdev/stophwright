@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::browser::{Context, Page};
+use crate::browser::{Context, Page, Viewport};
 use crate::error::Result;
 use crate::net::proxy::Allow;
 use crate::pool::PageOptions;
@@ -194,6 +194,41 @@ fn reads_through_a_proxy_and_a_filter_keep_both_and_count_their_own_bytes_in_a_s
     }
     let seen = upstream.targets();
     assert!(!seen.iter().any(|target| target.starts_with("refused")));
+}
+
+#[test]
+fn a_read_never_gets_the_viewport_of_the_reads_before_it() {
+    let shows = "<meta name=viewport content='width=device-width'><p></p><script>\
+        document.querySelector('p').textContent = [innerWidth, screen.width, \
+        navigator.maxTouchPoints, navigator.userAgent.includes('Mobile')]</script>";
+    let port = testing::serve(move |_, _| shows.to_owned());
+    let ahead = pool(true);
+    let sized = |width, height, mobile| {
+        let viewport = Viewport {
+            width,
+            height,
+            mobile,
+        };
+        (Some(viewport), format!("<p>{width},"))
+    };
+    let (phone, small) = (sized(412, 915, true), sized(1280, 720, false));
+    let plain = (None, "<p>1920,1920,0,false</p>".to_owned());
+    for (turn, (viewport, expected)) in [
+        &plain, &plain, &plain, &phone, &phone, &phone, &plain, &small, &small, &small, &phone,
+        &plain,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let read = ahead.read(&Read {
+            url: format!("http://127.0.0.1:{port}/"),
+            viewport: *viewport,
+            deadline: SECONDS,
+            ..Read::default()
+        });
+        let html = read.unwrap().page.html;
+        assert!(html.contains(expected), "read {turn}: {html}");
+    }
 }
 
 /// The cookies `page` finds at `site`, and those it has once it set one of its own.

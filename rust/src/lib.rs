@@ -18,7 +18,9 @@ mod testing;
 #[cfg(test)]
 use tokio as _;
 
-pub use browser::{Browser, BrowserContext, Caps, Context, Launch, Page, Response, launch};
+pub use browser::{
+    Browser, BrowserContext, Caps, Context, Launch, Page, Response, Viewport, launch,
+};
 pub use error::{Error, ErrorKind};
 pub use net::block::Blocked;
 pub use net::challenge::Challenge;

@@ -69,4 +69,18 @@ fn screenshot(pool: &Pool) -> Result<Vec<u8>, Error> {
 
 The Rust bytes are a PNG. `page.screenshot()` takes only the window.
 
+In Rust, `viewport` in `Context` or `Read` sets the size of the page. With `mobile: true` the site sees Chrome on an Android phone:
+
+```rust,no_run
+use stophwright::{Read, Viewport};
+
+let read = Read {
+    url: "https://example.com".to_owned(),
+    viewport: Some(Viewport { width: 412, height: 915, mobile: true }),
+    ..Read::default()
+};
+```
+
+A phone's screenshot has 2.625 pixels for each CSS pixel, so this one is 1082 wide.
+
 A pool blocks images, fonts and media by default. For a screenshot that shows them, make the pool with `block_heavy: false`.

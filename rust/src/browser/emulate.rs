@@ -1,5 +1,5 @@
-//! What each tab is told before it loads: its context's language and time zone, and what its
-//! browser's [`Stock`] holds. Every iframe and worker the tab starts is told the same before its
+//! What each tab is told before it loads: its context's language, time zone and viewport, and what
+//! its browser's [`Stock`] holds. Every iframe and worker the tab starts is told the same before its
 //! first script runs, so one browser serves contexts from many countries and no frame shows the
 //! browser's own. [`Workers`](crate::browser::workers::Workers) tells the shared ones.
 
@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
 
-use crate::browser::stock::Stock;
+use crate::browser::stock::{Agent, Stock};
 use crate::browser::tab::Attached;
+use crate::browser::viewport::Viewport;
 use crate::browser::workers::Entry;
 use crate::cdp::{Connection, Event, Inline, Link, text};
 use crate::net::block::Blocker;
@@ -21,8 +22,17 @@ pub(crate) use parting::{Watching, close};
 /// The children of a target, paused as they start until they took the context's overrides.
 const CHILDREN: &str = "Target.setAutoAttach";
 
-/// The calls that set a context's language and time zone, and its browser's [`Stock`], on one
-/// target.
+/// What a context's pages show instead of the browser's own.
+#[derive(Debug, Default)]
+pub(crate) struct Shown<'a> {
+    pub(crate) locale: Option<&'a str>,
+    pub(crate) timezone: Option<&'a str>,
+    pub(crate) viewport: Option<Viewport>,
+    /// The user agent of a mobile viewport.
+    pub(crate) phone: Option<Agent>,
+}
+
+/// The calls that set what a context [shows](Shown), and its browser's [`Stock`], on one target.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Overrides {
     calls: Vec<(&'static str, Value)>,
@@ -50,16 +60,18 @@ struct Told {
 
 impl Overrides {
     /// Requests are paused first, as a shared worker's can be paused only before it has its script.
-    pub(crate) fn new(stock: &Stock, locale: Option<&str>, timezone: Option<&str>) -> Self {
+    pub(crate) fn new(stock: &Stock, shown: &Shown<'_>) -> Self {
         let mut calls = Vec::new();
         calls.extend(stock.blocker.as_deref().map(Blocker::pauses));
-        if let Some(timezone) = timezone {
+        calls.extend(shown.viewport.into_iter().flat_map(Viewport::calls));
+        if let Some(timezone) = shown.timezone {
             calls.push((ZONE.0, json!({ZONE.1: timezone})));
         }
-        if let Some(locale) = locale {
+        if let Some(locale) = shown.locale {
             calls.push((LOCALE.0, json!({LOCALE.1: locale})));
         }
-        calls.extend(stock.named(locale.map(accept_language).as_deref()));
+        let languages = shown.locale.map(accept_language);
+        calls.extend(stock.named(languages.as_deref(), shown.phone.as_ref()));
         Self {
             calls,
             blocker: stock.blocker.clone(),
@@ -97,13 +109,9 @@ const LOCALE: (&str, &str) = ("Emulation.setLocaleOverride", "locale");
 
 impl Emulation {
     /// For the browser context `context`.
-    pub(crate) fn new(
-        stock: &Stock,
-        context: &str,
-        (locale, timezone): (Option<&str>, Option<&str>),
-    ) -> Self {
-        let overrides = Overrides::new(stock, locale, timezone);
-        let own = locale.is_some() || timezone.is_some();
+    pub(crate) fn new(stock: &Stock, context: &str, shown: &Shown<'_>) -> Self {
+        let overrides = Overrides::new(stock, shown);
+        let own = shown.locale.is_some() || shown.timezone.is_some() || shown.viewport.is_some();
         let workers = stock.workers.as_ref().filter(|_| own);
         Self {
             context: context.to_owned(),

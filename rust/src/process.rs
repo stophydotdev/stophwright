@@ -25,7 +25,7 @@ use std::time::Duration;
 use rustix::process::Pid;
 
 use crate::browser::Launch;
-use crate::browser::emulate::Overrides;
+use crate::browser::emulate::{Overrides, Shown};
 use crate::browser::identity::WEBRTC_PROXY_ONLY;
 use crate::browser::stock::Stock;
 use crate::browser::workers::Workers;
@@ -204,7 +204,7 @@ pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, Str
             return Err(tail.explain(error));
         }
     }
-    let any = Overrides::new(&browser.stock, None, None);
+    let any = Overrides::new(&browser.stock, &Shown::default());
     let first = move |connection: &mut Connection| {
         if owns_profile {
             worker::end(connection);

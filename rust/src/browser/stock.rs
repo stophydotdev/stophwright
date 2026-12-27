@@ -34,16 +34,22 @@ impl Stock {
         }
     }
 
-    /// The call that names the browser on one target, with the languages it asks for pages in.
-    pub(crate) fn named(&self, languages: Option<&str>) -> Option<(&'static str, Value)> {
-        let mut params = match &self.agent {
+    /// The call that names the browser on one target, as `phone` where the context has one, with the
+    /// languages it asks for pages in.
+    pub(crate) fn named(
+        &self,
+        languages: Option<&str>,
+        phone: Option<&Agent>,
+    ) -> Option<(&'static str, Value)> {
+        let agent = phone.or(self.agent.as_deref());
+        let mut params = match agent {
             Some(agent) => agent.params(),
             None => json!({"userAgent": ""}),
         };
         if let (Some(languages), Some(fields)) = (languages, params.as_object_mut()) {
             fields.insert("acceptLanguage".to_owned(), languages.into());
         }
-        let needed = languages.is_some() || self.agent.is_some();
+        let needed = languages.is_some() || agent.is_some();
         needed.then_some(("Emulation.setUserAgentOverride", params))
     }
 }

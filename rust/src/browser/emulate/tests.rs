@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{Emulation, accept_language};
+use super::{Emulation, Shown, accept_language};
 use crate::browser::stock::Stock;
 use crate::testing;
 use crate::testing::proxies::{Origin, PASSWORD, Proxy, USER};
@@ -54,7 +54,7 @@ fn seen(html: &str) -> Value {
 fn locale_becomes_accept_language_as_chromium_derives_it() {
     assert_eq!(accept_language("de-DE"), "de-DE,de");
     assert_eq!(accept_language("fr"), "fr");
-    let nothing = Emulation::new(&Stock::default(), "", (None, None));
+    let nothing = Emulation::new(&Stock::default(), "", &Shown::default());
     assert_eq!(nothing.calls(), []);
 }
 
