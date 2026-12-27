@@ -35,6 +35,8 @@ let read = Read {
 
 `http://` and `socks5://` work. Without `country`, the crate asks GeoJS, an outside service, through the proxy where it is. `no_geo: true` skips that.
 
+In Python, `open_profile` finds the place of the proxy itself and keeps it with the login. See [Staying logged in](logins.md#a-profile-that-fits-its-proxy-in-python).
+
 ## WebRTC
 
 A page can use WebRTC to find your own address behind a proxy. stophwright never lets it go around the proxy, so the page finds none. To test a WebRTC app in Python, pass `args=["--webrtc-ip-handling-policy=default"]` to `launch()`; in Node.js, `args: ["--webrtc-ip-handling-policy=default"]`.

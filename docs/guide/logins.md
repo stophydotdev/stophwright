@@ -42,6 +42,27 @@ await profile.close();
 
 In Rust, set `Launch::profile` for a [browser you keep yourself](browsers.md#keep-one-browser-in-rust). A pool refuses a profile.
 
+## A profile that fits its proxy, in Python
+
+`open_profile` opens such a folder with the time zone and language of the proxy's country:
+
+```python
+from stophwright.sync_api import open_profile, sync_playwright
+
+proxy = {"server": "http://proxy.example:8080", "username": "user", "password": "pass"}
+
+with sync_playwright() as p:
+    profile = open_profile(p, "profile", proxy)
+    profile.pages[0].goto("https://quotes.toscrape.com")
+    profile.close()
+```
+
+- **The place:** it asks GeoJS, an outside service, through the proxy. It asks once, and again when the proxy's server or user name changes. Pass both `locale` and `timezone_id` to skip that.
+- **The screen:** without a window, each new profile gets one of seven common sizes and keeps it.
+- **Other options** are those of `launch_persistent_context`, and win over what it picks.
+
+Profiles on one machine still share its graphics, sound and fonts, as they do in Chrome. With `stophwright.async_api`, write `await open_profile(...)`.
+
 ## Put a session to sleep, in Rust
 
 A `Parked` session is bytes: cookies, localStorage, settings and the page's address. No browser runs while it sleeps, and it wakes on any machine:
