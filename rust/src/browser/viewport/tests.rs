@@ -52,9 +52,9 @@ fn a_desktop_viewport_sizes_the_page_and_its_screenshots() {
         if cfg!(target_os = "linux") {
             assert_eq!(page.evaluate("page").unwrap(), desktop);
         }
-        let scrollbar = 15;
+        let beside_scrollbar = page.evaluate("document.documentElement.clientWidth");
         let full = size(&page.screenshot_full().unwrap());
-        assert_eq!(full, [width - scrollbar, 3000]);
+        assert_eq!(json!(full), json!([beside_scrollbar.unwrap(), 3000]));
         assert_eq!(size(&page.screenshot().unwrap()), [width, height]);
         let after = page.evaluate("[innerWidth, innerHeight]").unwrap();
         assert_eq!(after, json!([width, height]), "a capture lost the size");

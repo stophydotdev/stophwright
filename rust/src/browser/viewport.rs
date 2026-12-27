@@ -12,10 +12,12 @@ use crate::error::{Error, ErrorKind, Result};
 
 const DESKTOP: (u32, u32) = (1920, 1080);
 
-/// The size of a page, and whether a phone shows it.
+/// The size of a page, and whether a phone shows it. In a browser that [`crate::Browser::connect`]
+/// joined, a popup does not get it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Viewport {
-    /// The width in CSS pixels.
+    /// The width in CSS pixels. On a phone it is the screen's: a page that does not ask for
+    /// `width=device-width` lays itself out wider, as on a real one.
     pub width: u32,
     /// The height in CSS pixels.
     pub height: u32,

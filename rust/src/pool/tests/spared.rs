@@ -204,14 +204,19 @@ fn a_read_never_gets_the_viewport_of_the_reads_before_it() {
     let port = testing::serve(move |_, _| shows.to_owned());
     let ahead = pool(true);
     let sized = |width, height, mobile| {
+        let seen = if mobile {
+            format!("<p>{width},{width},5,true</p>")
+        } else {
+            format!("<p>{width},1920,0,false</p>")
+        };
         let viewport = Viewport {
             width,
             height,
             mobile,
         };
-        (Some(viewport), format!("<p>{width},"))
+        (Some(viewport), seen)
     };
-    let (phone, small) = (sized(412, 915, true), sized(1280, 720, false));
+    let (phone, small) = (sized(412, 915, true), sized(412, 915, false));
     let plain = (None, "<p>1920,1920,0,false</p>".to_owned());
     for (turn, (viewport, expected)) in [
         &plain, &plain, &plain, &phone, &phone, &phone, &plain, &small, &small, &small, &phone,
