@@ -9,6 +9,9 @@ COLOURS = "".join(
     f"<p style='background:linear-gradient(90deg,hsl({row * 9} 70% 60%),white)'>{row}</p>"
     for row in range(40)
 )
+SETTLES_MS = 1000
+"""On macOS a page can hear one ``resize`` up to 0.2 seconds after its window opened."""
+
 WATCH = """() => {
   window.seen = [];
   for (const type of ['resize', 'blur', 'focus']) addEventListener(type, () => seen.push(type));
@@ -32,6 +35,7 @@ def test_a_fast_picture_has_the_same_pixels_and_its_page_hears_nothing() -> None
         browser = p.chromium.launch()
         page = browser.new_page()
         page.set_content(COLOURS)
+        page.wait_for_timeout(SETTLES_MS)
         page.evaluate(WATCH)
         session = page.context.new_cdp_session(page)
         small = _capture(session, {"optimizeForSpeed": False})
