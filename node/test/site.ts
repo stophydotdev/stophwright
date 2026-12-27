@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import process from "node:process";
 import { after } from "node:test";
 
 import { chromium } from "stophwright";
@@ -25,6 +26,10 @@ const PAGES: Record<string, string> = {
 };
 
 const TYPES: Record<string, string> = { ".js": "text/javascript", ".txt": "text/plain" };
+
+/** The page of a window that fills the headless screen. Windows counts an unseen border. */
+export const PAGE_SIZE: readonly number[] =
+  process.platform === "win32" ? [1904, 937] : [1920, 945];
 
 /** Serves the test pages on this machine until the tests end, as a proxy too. */
 export async function site(): Promise<string> {

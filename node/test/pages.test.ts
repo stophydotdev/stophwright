@@ -3,13 +3,14 @@ import { test as it } from "node:test";
 
 import { chromium, type Page } from "stophwright";
 
-import { folder, needsBrowser, site } from "./site.ts";
+import { folder, needsBrowser, PAGE_SIZE, site } from "./site.ts";
 
 const url = await site();
 
 const WINDOW = `({
   inner: [innerWidth, innerHeight],
-  windowFitsScreen: outerWidth <= screen.width && outerHeight <= screen.height,
+  windowFitsScreen: screenX >= 0 && screenX + outerWidth <= screen.availWidth
+    && screenY >= 0 && screenY + outerHeight <= screen.availHeight,
   frame: outerHeight > innerHeight && [0, 16].includes(outerWidth - innerWidth),
   screen: [screen.width, screen.height, screen.availHeight],
   scrollbar: innerWidth - document.documentElement.clientWidth,
@@ -18,7 +19,7 @@ const WINDOW = `({
 })`;
 
 const DESKTOP = {
-  inner: [1280, 720],
+  inner: PAGE_SIZE,
   windowFitsScreen: true,
   frame: true,
   screen: [1920, 1080, 1032],
@@ -148,6 +149,10 @@ it("a site embedded in another gets its own storage", needsBrowser, async () => 
 
 it("the caller's viewport and switches win", needsBrowser, async () => {
   const browser = await chromium.launch({ args: ["--window-size=900,700"] });
+  const usual = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const seen = await usual.evaluate("[innerWidth, innerHeight, screen.width]");
+  assert.deepEqual(seen, [1280, 720, 1280]);
+  assert(await usual.evaluate("outerWidth >= innerWidth && outerHeight > innerHeight"));
   const sized = await browser.newPage({ viewport: { width: 800, height: 600 } });
   assert.equal(await sized.evaluate("innerWidth"), 800);
   const page = await browser.newPage();
@@ -155,6 +160,22 @@ it("the caller's viewport and switches win", needsBrowser, async () => {
   await page.setViewportSize({ width: 700, height: 500 });
   assert.equal(await page.evaluate("innerWidth"), 700);
   await browser.close();
+});
+
+it("the caller's place for a window wins", needsBrowser, async () => {
+  const place = async (args: string[], asked: object) => {
+    const browser = await chromium.launch({ args });
+    const session = await browser.newBrowserCDPSession();
+    const target = { url: "about:blank", newWindow: true, ...asked };
+    const { targetId } = await session.send("Target.createTarget", target);
+    const { bounds } = await session.send("Browser.getWindowForTarget", { targetId });
+    await browser.close();
+    return [bounds.left, bounds.top, bounds.width, bounds.height];
+  };
+  const corner = "--window-position=0,0";
+  assert.deepEqual(await place([], { left: 40, top: 50 }), [40, 50, 1920, 1032]);
+  assert.deepEqual(await place(["--window-position=30,20"], {}), [30, 20, 1920, 1032]);
+  assert.deepEqual(await place(["--window-size=900,700", corner], {}), [0, 0, 900, 700]);
 });
 
 it("evaluate looks like the page's own script", needsBrowser, async () => {

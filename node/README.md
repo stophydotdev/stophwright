@@ -133,7 +133,7 @@ console.log(await Promise.all(urls.map(title)));
 ## What differs from Playwright
 
 - **Sandbox.** Chromium's sandbox is on. Playwright turns it off.
-- **Page size.** A page fills a real window, 1280 by 720, so `page.viewportSize()` is `null`. Set `viewport` and Playwright emulates it as always, which a page can notice.
+- **Page size.** A page fills a real window, so `page.viewportSize()` is `null`. Headless it is 1920 by 945, as in Chrome maximized on a 1920 by 1080 screen (1904 by 937 on Windows), and in a visible window 1280 by 713. For Playwright's size, in screenshots too, set `viewport: { width: 1280, height: 720 }`. Playwright emulates it as always, which a page can notice.
 - **Scrollbars, popups and embedded sites** behave as in Chrome: 15 pixels wide, only after a click, and with storage of their own.
 - **WebRTC** never goes around a proxy, which would show your own address. To test a WebRTC app, pass `args: ["--webrtc-ip-handling-policy=default"]`.
 - **Going back** shows the page as you left it, as in Chrome. Nothing loads, so `goBack()` returns `null`. To load it again, pass `args: ["--disable-back-forward-cache"]`.
