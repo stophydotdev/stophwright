@@ -17,6 +17,10 @@ pub struct Filter {
     /// Refuses every connection to an address that is not public: private, loopback,
     /// link-local and the like, or a name that resolves to one.
     pub public_only: bool,
+    /// Gives a proxy the name of a site once its addresses passed the check here, for a proxy that
+    /// turns addresses down. The proxy looks the name up again, so a hostile name can lead it to a
+    /// private address on its own network, never on this machine's.
+    pub name_to_proxy: bool,
     /// Asked about every connection, with its host and port: `false` refuses it.
     pub allow: Option<Allow>,
     /// Addresses a test treats as public, as its servers run on this machine.
@@ -28,6 +32,7 @@ impl fmt::Debug for Filter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Filter")
             .field("public_only", &self.public_only)
+            .field("name_to_proxy", &self.name_to_proxy)
             .field("allow", &self.allow.is_some())
             .finish_non_exhaustive()
     }
@@ -70,6 +75,7 @@ impl Filter {
     pub(super) fn guard(&self) -> Guard {
         Guard {
             public_only: self.public_only,
+            name_to_proxy: self.name_to_proxy,
             allow: self.allow.clone(),
             refusals: Refusals::default(),
             #[cfg(test)]

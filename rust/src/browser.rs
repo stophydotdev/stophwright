@@ -13,6 +13,7 @@ pub(crate) mod navigate;
 mod page;
 pub(crate) mod stock;
 pub(crate) mod tab;
+pub(crate) mod viewport;
 pub(crate) mod workers;
 
 use std::path::Path;
@@ -27,6 +28,7 @@ pub use caps::Caps;
 pub use context::{BrowserContext, Context};
 pub use launch::Launch;
 pub use page::{Page, Response};
+pub use viewport::Viewport;
 
 /// Starts a headless browser: the one `STOPHWRIGHT_CHROME` names, else the installed Chromium.
 ///
@@ -89,8 +91,10 @@ impl Browser {
         Self::attach(cdp_url, 0, Caps::default(), until)
     }
 
-    /// The browser's DevTools address, for Playwright, Puppeteer or any CDP client. Whoever
-    /// can reach it controls the browser and reads the files it can, so keep it private.
+    /// The browser's DevTools address, for Playwright, Puppeteer or any CDP client: the one given to
+    /// [`Browser::connect`], or one that this process serves on 127.0.0.1 for a browser it launched,
+    /// which nobody learns from the port alone. Whoever has it controls the browser and reads the
+    /// files it can, so keep it private.
     #[must_use]
     pub fn cdp_url(&self) -> &str {
         &self.cdp_url

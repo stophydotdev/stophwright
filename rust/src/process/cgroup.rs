@@ -13,6 +13,12 @@ use super::{POLL, SHUTDOWN_GRACE, members};
 use crate::browser::identity::random_seed;
 use crate::poll;
 
+/// `None` when the cgroup cannot be read, as once it is gone.
+pub(super) fn listed(cgroup: &Path) -> Option<Vec<i32>> {
+    let pids = fs::read_to_string(cgroup.join("cgroup.procs")).ok()?;
+    Some(pids.lines().filter_map(|pid| pid.parse().ok()).collect())
+}
+
 pub(crate) const CGROUPS: &str = "/sys/fs/cgroup";
 
 /// This process's cgroup v2 folder.
@@ -68,9 +74,12 @@ impl Cgroup {
         }
     }
 
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(crate) fn processes(&self) -> Vec<i32> {
-        let listed = fs::read_to_string(self.path.join("cgroup.procs")).unwrap_or_default();
-        listed.lines().filter_map(|pid| pid.parse().ok()).collect()
+        listed(&self.path).unwrap_or_default()
     }
 
     /// Kills every process in the cgroup and waits until none is left, for at most
@@ -125,6 +134,38 @@ mod tests {
         assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
         drop(plain);
         assert!(!parent.exists(), "an empty folder is removed");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cgroup_without_the_leader_leaves_the_process_group_to_list() {
+        use std::os::unix::process::CommandExt;
+
+        use crate::process::processes_of;
+
+        let mut leader = Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let group = i32::try_from(leader.id()).unwrap();
+        let empty = std::env::temp_dir().join(format!("stophwright-empty-{group}"));
+        std::fs::create_dir(&empty).unwrap();
+        let unread = processes_of(group, Some(&empty));
+        std::fs::write(empty.join("cgroup.procs"), "").unwrap();
+        let nobody = processes_of(group, Some(&empty));
+        std::fs::write(empty.join("cgroup.procs"), "1\n2\n").unwrap();
+        let left = processes_of(group, Some(&empty));
+        std::fs::write(empty.join("cgroup.procs"), format!("{group}\n1\n")).unwrap();
+        let two = processes_of(group, Some(&empty));
+        let without = processes_of(group, None);
+        std::fs::remove_dir_all(&empty).unwrap();
+        leader.kill().unwrap();
+        leader.wait().unwrap();
+        for fallen_back in [unread, nobody, left, without] {
+            assert_eq!(fallen_back, [group]);
+        }
+        assert_eq!(two, [group, 1]);
     }
 
     #[test]

@@ -3,13 +3,14 @@ import { test as it } from "node:test";
 
 import { chromium, type Page } from "stophwright";
 
-import { folder, needsBrowser, site } from "./site.ts";
+import { folder, needsBrowser, PAGE_SIZE, site } from "./site.ts";
 
 const url = await site();
 
 const WINDOW = `({
   inner: [innerWidth, innerHeight],
-  windowFitsScreen: outerWidth <= screen.width && outerHeight <= screen.height,
+  windowFitsScreen: screenX >= 0 && screenX + outerWidth <= screen.availWidth
+    && screenY >= 0 && screenY + outerHeight <= screen.availHeight,
   frame: outerHeight > innerHeight && [0, 16].includes(outerWidth - innerWidth),
   screen: [screen.width, screen.height, screen.availHeight],
   scrollbar: innerWidth - document.documentElement.clientWidth,
@@ -18,7 +19,7 @@ const WINDOW = `({
 })`;
 
 const DESKTOP = {
-  inner: [1280, 720],
+  inner: PAGE_SIZE,
   windowFitsScreen: true,
   frame: true,
   screen: [1920, 1080, 1032],
@@ -38,6 +39,28 @@ const SHARED = `new Promise((done) => {
 })`;
 const ARCHITECTURE = `navigator.userAgentData.getHighEntropyValues(["architecture"])
   .then(({ architecture }) => architecture)`;
+
+const COLOURS = Array.from(
+  { length: 40 },
+  (_, row) =>
+    `<p style="background:linear-gradient(90deg,hsl(${row * 9} 70% 60%),white)">${row}</p>`,
+).join("");
+/** On macOS a page can hear one `resize` up to 0.2 seconds after its window opened. */
+const SETTLES_MS = 1000;
+const WATCH = `window.seen = [];
+  for (const type of ["resize", "blur", "focus"]) addEventListener(type, () => seen.push(type));
+  document.addEventListener("visibilitychange", () => seen.push("visibility"));`;
+const SAME_PIXELS = `async (pictures) => {
+  const [one, other] = await Promise.all(pictures.map(async (data) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    canvas.drawImage(image, 0, 0);
+    return canvas.getImageData(0, 0, image.width, image.height).data;
+  }));
+  return one.length === other.length && one.every((value, at) => value === other[at]);
+}`;
 
 async function check(page: Page): Promise<void> {
   await page.goto(url);
@@ -63,6 +86,26 @@ it("a page finds the names that Chrome has and none that it dropped", needsBrows
   const page = await browser.newPage();
   await page.goto(url);
   assert.deepEqual(await page.evaluate(CHROME_159), [true, true, false]);
+  await browser.close();
+});
+
+it("a new browser soon ends the worker that no page asked for", needsBrowser, async () => {
+  const browser = await chromium.launch();
+  const session = await browser.newBrowserCDPSession();
+  const workers = async () => {
+    const { targetInfos } = await session.send("Target.getTargets", { filter: [{}] });
+    return targetInfos.filter(({ type }) => type === "service_worker").length;
+  };
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  await wait(1500);
+  for (let tries = 0; (await workers()) > 0 && tries < 50; tries += 1) await wait(100);
+  assert.equal(await workers(), 0);
+  const page = await browser.newPage();
+  await page.route("**/*", (route) =>
+    route.fulfill({ body: "<p>x</p>", contentType: "text/html" }),
+  );
+  await page.goto("https://www.google.com/");
+  assert.equal(await page.evaluate("typeof chrome.runtime?.sendMessage"), "function");
   await browser.close();
 });
 
@@ -128,6 +171,10 @@ it("a site embedded in another gets its own storage", needsBrowser, async () => 
 
 it("the caller's viewport and switches win", needsBrowser, async () => {
   const browser = await chromium.launch({ args: ["--window-size=900,700"] });
+  const usual = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const seen = await usual.evaluate("[innerWidth, innerHeight, screen.width]");
+  assert.deepEqual(seen, [1280, 720, 1280]);
+  assert(await usual.evaluate("outerWidth >= innerWidth && outerHeight > innerHeight"));
   const sized = await browser.newPage({ viewport: { width: 800, height: 600 } });
   assert.equal(await sized.evaluate("innerWidth"), 800);
   const page = await browser.newPage();
@@ -135,6 +182,22 @@ it("the caller's viewport and switches win", needsBrowser, async () => {
   await page.setViewportSize({ width: 700, height: 500 });
   assert.equal(await page.evaluate("innerWidth"), 700);
   await browser.close();
+});
+
+it("the caller's place for a window wins", needsBrowser, async () => {
+  const place = async (args: string[], asked: object) => {
+    const browser = await chromium.launch({ args });
+    const session = await browser.newBrowserCDPSession();
+    const target = { url: "about:blank", newWindow: true, ...asked };
+    const { targetId } = await session.send("Target.createTarget", target);
+    const { bounds } = await session.send("Browser.getWindowForTarget", { targetId });
+    await browser.close();
+    return [bounds.left, bounds.top, bounds.width, bounds.height];
+  };
+  const corner = "--window-position=0,0";
+  assert.deepEqual(await place([], { left: 40, top: 50 }), [40, 50, 1920, 1032]);
+  assert.deepEqual(await place(["--window-position=30,20"], {}), [30, 20, 1920, 1032]);
+  assert.deepEqual(await place(["--window-size=900,700", corner], {}), [0, 0, 900, 700]);
 });
 
 it("evaluate looks like the page's own script", needsBrowser, async () => {
@@ -173,5 +236,27 @@ it("a script leaves nothing a page can find", needsBrowser, async () => {
   assert.equal(await page.evaluate("double(21)"), 42);
   await page.setContent("<h1>Set</h1>");
   assert.equal(await page.innerText("h1"), "Set");
+  await browser.close();
+});
+
+it("a fast picture has the same pixels, and its page hears nothing", needsBrowser, async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.setContent(COLOURS);
+  await page.waitForTimeout(SETTLES_MS);
+  await page.evaluate(WATCH);
+  const session = await page.context().newCDPSession(page);
+  const take = async (choice: object) =>
+    (await session.send("Page.captureScreenshot", { format: "png", ...choice })).data;
+  const small = await take({ optimizeForSpeed: false });
+  const fast = await take({});
+  assert.equal(fast.length, (await take({ optimizeForSpeed: true })).length);
+  assert(fast.length > small.length);
+  const picture = (await page.screenshot()).toString("base64");
+  assert(picture.length > small.length);
+  assert.deepEqual(await page.evaluate("window.seen"), []);
+  for (const other of [fast, picture]) {
+    assert.equal(await page.evaluate(`(${SAME_PIXELS})(${JSON.stringify([small, other])})`), true);
+  }
   await browser.close();
 });

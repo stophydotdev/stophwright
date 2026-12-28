@@ -6,6 +6,7 @@ filter in ``driver/`` and that ``firefox`` and ``webkit``, which it cannot filte
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, cast
 
 from playwright import async_api as _playwright
@@ -18,7 +19,7 @@ from playwright.async_api._generated import (
     PageAssertions,
 )
 
-from stophwright import _driver, _options
+from stophwright import _driver, _options, _profiles
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -31,6 +32,7 @@ __all__ += [
     "LocatorAssertions",
     "PageAssertions",
     "PlaywrightContextManager",
+    "open_profile",
 ]
 
 
@@ -93,3 +95,39 @@ class _ContextManager(PlaywrightContextManager):
 def async_playwright() -> PlaywrightContextManager:
     """Return Playwright's own context manager, with ``chromium`` filtered."""
     return _ContextManager()
+
+
+async def open_profile(
+    playwright: _playwright.Playwright,
+    folder: str | Path,
+    proxy: _playwright.ProxySettings | None = None,
+    **options: object,
+) -> _playwright.BrowserContext:
+    """Open a profile that keeps its logins, its screen, and the place of its proxy.
+
+    The first time, and when the proxy's server or user name changes, this asks GeoJS, an
+    outside service, through the proxy where it is. ``locale`` and ``timezone_id`` together skip
+    that. The options are those of ``launch_persistent_context``, and win over what this picks.
+    """
+    folder = Path(folder)
+    profile = _profiles.read(folder)
+    if proxy is not None and profile.needs_place(proxy, options):
+        request = await playwright.request.new_context(proxy={**proxy, "bypass": ""})
+        try:
+            answer = await request.get(_profiles.GEOJS)
+            profile = profile.moved(proxy, answer.status, await answer.body())
+        finally:
+            await request.dispose()
+    ready = profile.options(proxy, options)
+    start = cast(
+        "Callable[..., Awaitable[_playwright.BrowserContext]]",
+        playwright.chromium.launch_persistent_context,
+    )
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    context = await start(folder, **ready)
+    try:
+        profile.write(folder)
+    except OSError:
+        await context.close()
+        raise
+    return context

@@ -15,11 +15,14 @@ What you may notice:
 | | Playwright | stophwright |
 |---|---|---|
 | Sandbox | off | on. As root, `launch()` fails and says so. `chromium_sandbox=False` turns it off |
-| Page size | always 1280 by 720, emulated | a real window with a page of that size, so `viewport_size` is `None` unless you set one |
+| Page size | always 1280 by 720, emulated | a real window: 1920 by 945 headless (1904 by 937 on Windows), 1280 by 713 in a visible window. `viewport_size` is `None` unless you set one |
+| Screenshots | 1280 by 720 | the size of the page above. Set `viewport` to 1280 by 720 for the same size as before |
 | Scrollbars | hidden | 15 pixels wide, in screenshots too |
+| PNG screenshots | packed small | packed for speed: the same pixels in a larger file, in less time |
 | Popups | open by themselves | need a click, as in Chrome |
 | Embedded sites | share storage across sites | have storage of their own, as in Chrome |
 | Going back | loads the page again | shows the page as you left it, as in Chrome. `go_back()` returns `None`, as there is no response, and init scripts do not run again. `args=["--disable-back-forward-cache"]` turns this off |
+| Videos | 25 pictures a second | 60, for about a fifth more CPU and a larger file. `record_video_fps=25` turns this off |
 | WebRTC | goes around a proxy and shows your own address | never does, so a page sees it gather no address. `args=["--webrtc-ip-handling-policy=default"]` turns this off |
 | `firefox`, `webkit` | start that browser | refuse, as stophwright only hides itself in a Chromium |
 
@@ -46,4 +49,4 @@ Patchright reaches into closed shadow roots. stophwright does not: Playwright's 
 - Keep one identity per login: the same proxy country, language and profile.
 - Set `locale` and `timezone_id` to match your proxy.
 - Do not set `user_agent`: it would disagree with the rest of the browser.
-- Leave `viewport` alone. A size you set is emulated on a screen of that size, which a page can notice.
+- Leave `viewport` alone, unless your script needs pictures or a layout of one size. A size you set is emulated on a screen of that size, which a page can notice, and detection pages know 1280 by 720 for Playwright's own.

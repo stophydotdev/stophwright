@@ -9,6 +9,7 @@ use rustix::process::{Pid, Signal, kill_process};
 use super::{marked_browsers_of_this_process, pages};
 use crate::Launch;
 use crate::error::ErrorKind;
+use crate::pool::manager::Lease;
 use crate::pool::{Pool, Read, Settings};
 use crate::testing;
 
@@ -18,6 +19,7 @@ const HANG: &str = "--stophwright-pool-test-hangs-this";
 fn a_hung_idle_browser_is_replaced_before_a_read_takes_it() {
     let (pool, read) = marked_pool(HANG);
     pool.read(&read).unwrap();
+    wait_until_idle(&pool);
     let hung = stop(HANG);
     let started = Instant::now();
     let replaced = pool.read(&read);
@@ -76,6 +78,18 @@ fn marked_pool(mark: &str) -> (Pool, Read) {
         ..Read::default()
     };
     (pool, read)
+}
+
+/// A read returns before the browser closed its context, and until then the browser is not idle.
+fn wait_until_idle(pool: &Pool) {
+    let browsers = pool.browsers().unwrap();
+    let (limit, every) = (Duration::from_secs(5), Duration::from_millis(5));
+    let idle = crate::poll::until(limit, every, || {
+        let pooled = browsers.0.get().unwrap();
+        let _only = Lease::try_new(&pooled.browser)?;
+        (!pooled.browser.shared()).then_some(())
+    });
+    assert!(idle.is_some(), "a read's context never closed");
 }
 
 fn stop(mark: &str) -> Vec<Pid> {

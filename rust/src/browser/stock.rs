@@ -24,9 +24,9 @@ pub(crate) struct Stock {
 
 impl Stock {
     /// For the browser at `chrome`, which blocks what `blocker` says. It hides that it is headless,
-    /// unless its version cannot be read.
+    /// unless its version cannot be read or the browser does so itself.
     pub(crate) fn of(chrome: &Path, blocker: Option<Arc<Blocker>>) -> Self {
-        let version = version::of(chrome);
+        let version = version::of(chrome).filter(|version| !version.hides_itself());
         Self {
             agent: version.map(|version| Arc::new(Agent::of(&version))),
             blocker,
@@ -34,16 +34,22 @@ impl Stock {
         }
     }
 
-    /// The call that names the browser on one target, with the languages it asks for pages in.
-    pub(crate) fn named(&self, languages: Option<&str>) -> Option<(&'static str, Value)> {
-        let mut params = match &self.agent {
+    /// The call that names the browser on one target, as `phone` where the context has one, with the
+    /// languages it asks for pages in.
+    pub(crate) fn named(
+        &self,
+        languages: Option<&str>,
+        phone: Option<&Agent>,
+    ) -> Option<(&'static str, Value)> {
+        let agent = phone.or(self.agent.as_deref());
+        let mut params = match agent {
             Some(agent) => agent.params(),
             None => json!({"userAgent": ""}),
         };
         if let (Some(languages), Some(fields)) = (languages, params.as_object_mut()) {
             fields.insert("acceptLanguage".to_owned(), languages.into());
         }
-        let needed = languages.is_some() || self.agent.is_some();
+        let needed = languages.is_some() || agent.is_some();
         needed.then_some(("Emulation.setUserAgentOverride", params))
     }
 }

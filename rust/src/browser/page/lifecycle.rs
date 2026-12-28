@@ -4,7 +4,7 @@
 use super::Page;
 use crate::browser::blank::Ready;
 use crate::browser::context::{self, BrowserContext};
-use crate::browser::emulate::{self, Emulation};
+use crate::browser::emulate::{self, Emulation, Shown};
 use crate::browser::{Browser, tab};
 use crate::cdp::Connection;
 use crate::error::Result;
@@ -31,7 +31,7 @@ impl Browser {
     pub fn new_page(&self) -> Result<Page<'_>> {
         let mut connection = self.connection.clone();
         let id = context::create(&mut connection, (None, None))?;
-        let emulation = Emulation::new(&self.stock, &id, (None, None));
+        let emulation = Emulation::new(&self.stock, &id, &Shown::default());
         match Ready::open(&mut connection, &id, &emulation) {
             Ok(ready) => {
                 let mut page = Page::on(self, ready, Closes::OwnContext(id));
