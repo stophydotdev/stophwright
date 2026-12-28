@@ -26,8 +26,8 @@ pub struct Launch {
     pub locale: Option<String>,
     /// The IANA time zone the browser reports, such as `America/New_York`.
     pub timezone: Option<String>,
-    /// The proxy for the whole browser: `http://user:pass@host:port` or
-    /// `socks5://user:pass@host:port`, login optional. Set `timezone` and `locale` to match its
+    /// The proxy for the whole browser: `http://user:pass@host:port`, or the same with `https://`
+    /// or `socks5://`, login optional. With `https://` the login travels inside TLS. Set `timezone` and `locale` to match its
     /// exit; only a [`crate::Context`] looks them up. A [`crate::Pool`] refuses it, as each of
     /// its reads takes a proxy of its own.
     pub proxy: Option<String>,

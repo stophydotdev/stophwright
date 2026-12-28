@@ -12,7 +12,7 @@ pub(crate) mod lookup;
 #[cfg(target_os = "linux")]
 mod owner;
 pub(crate) mod pin;
-mod pipe;
+pub(crate) mod pipe;
 mod reach;
 mod refusals;
 mod relay;
@@ -37,8 +37,6 @@ pub use guard::Allow;
 #[cfg(test)]
 pub(crate) use handshake::read_array;
 pub(crate) use local::Local;
-#[cfg(test)]
-pub(crate) use pipe::pipe;
 pub(crate) use reach::ipv4_first;
 
 #[cfg(test)]
@@ -58,6 +56,8 @@ pub(crate) enum Scheme {
     Http,
     /// SOCKS5, with RFC 1929 user name and password for a login. The proxy resolves names.
     Socks5,
+    /// `Http` inside TLS, its certificate checked against the proxy's name.
+    Https,
 }
 
 /// A user name and password for the upstream. SOCKS5 limits each to 255 bytes.
@@ -102,19 +102,20 @@ pub(crate) struct Upstream {
 }
 
 impl Upstream {
-    /// Reads `http://user:pass@host:port` or `socks5://user:pass@host:port`. The login is
+    /// Reads `user:pass@host:port` after `http://`, `https://` or `socks5://`. The login is
     /// optional and percent-decoded; an address without a scheme is HTTP. Errors never
     /// repeat the address, so a password cannot leak into a log.
     pub(crate) fn parse(address: &str) -> Result<Self, String> {
         let invalid = |why: &str| {
             format!(
-                "proxy: {why}; use http://[user:password@]host:port or \
-                 socks5://[user:password@]host:port"
+                "proxy: {why}; use http://, https:// or socks5:// and then \
+                 [user:password@]host:port"
             )
         };
         let (scheme, rest) = address.split_once("://").unwrap_or(("http", address));
         let (scheme, default_port) = match scheme.to_ascii_lowercase().as_str() {
             "http" => (Scheme::Http, 80),
+            "https" => (Scheme::Https, 443),
             "socks5" | "socks5h" => (Scheme::Socks5, 1080),
             other => return Err(invalid(&format!("`{other}` proxies are not supported"))),
         };
@@ -149,6 +150,7 @@ impl Upstream {
     pub(crate) fn server(&self) -> String {
         let scheme = match self.scheme {
             Scheme::Http => "http",
+            Scheme::Https => "https",
             Scheme::Socks5 => "socks5",
         };
         format!("{scheme}://{}", authority(&self.host, self.port))
@@ -158,6 +160,7 @@ impl Upstream {
     pub(crate) fn client(&self) -> Result<Proxy, String> {
         let protocol = match self.scheme {
             Scheme::Http => ureq::ProxyProtocol::Http,
+            Scheme::Https => ureq::ProxyProtocol::Https,
             Scheme::Socks5 => ureq::ProxyProtocol::Socks5h,
         };
         let bracketed = authority(&self.host, self.port);
@@ -293,6 +296,8 @@ mod tests {
             ),
             ("10.0.0.2", "http://10.0.0.2:80"),
             ("socks5h://h", "socks5://h:1080"),
+            ("https://u:p@gate.example", "https://gate.example:443"),
+            ("https://gate.example:8443", "https://gate.example:8443"),
         ] {
             assert_eq!(Upstream::parse(address).unwrap().server(), server);
         }
@@ -302,7 +307,7 @@ mod tests {
     fn a_bad_proxy_is_refused_without_echoing_the_password() {
         for address in [
             "ftp://h:21",
-            "https://u:secret@h:443",
+            "https://u:secret@h:0",
             "http://u:secret@h:0",
             "http://u:secret@h:x",
             "http://:secret@h:1",

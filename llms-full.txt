@@ -454,7 +454,7 @@ let read = Read {
 };
 ```
 
-`http://` and `socks5://` work. Without `country`, the crate asks GeoJS, an outside service, through the proxy where it is. `no_geo: true` skips that.
+`http://`, `https://` and `socks5://` work. With `https://`, the login travels inside TLS, and a proxy whose certificate does not match its name is refused. Without `country`, the crate asks GeoJS, an outside service, through the proxy where it is. `no_geo: true` skips that.
 
 In Python, `open_profile` finds the place of the proxy itself and keeps it with the login. See [Staying logged in](https://github.com/stophydotdev/stophwright/blob/main/docs/guide/logins.md#a-profile-that-fits-its-proxy-in-python).
 

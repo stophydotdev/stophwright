@@ -4,7 +4,10 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::thread;
 
-use super::relay::{MAX_WORKERS, WORKERS};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
+
+use super::relay::{IDLE_TIMEOUT, MAX_WORKERS, WORKERS};
 use super::traffic::Traffic;
 
 /// Copies both ways until each side finishes, passing each end-of-stream along.
@@ -64,8 +67,29 @@ fn pass(mut from: &TcpStream, mut to: &TcpStream) -> usize {
     copied
 }
 
+/// A socket to wait for, and whether to read from it or write to it.
+type Wait<'a> = (&'a TcpStream, PollFlags);
+
+/// Waits for any of `waits`, or says `false` once the tunnel idled past its timeout.
+fn ready(waits: &[Wait<'_>]) -> io::Result<bool> {
+    let idle = Timespec {
+        tv_sec: i64::try_from(IDLE_TIMEOUT.as_secs()).unwrap_or(i64::MAX),
+        tv_nsec: 0,
+    };
+    let mut asked: Vec<_> = waits
+        .iter()
+        .map(|&(socket, how)| PollFd::new(socket, how))
+        .collect();
+    match poll(&mut asked, Some(&idle)) {
+        Ok(0) => Ok(false),
+        Ok(_) | Err(Errno::INTR) => Ok(true),
+        Err(error) => Err(error.into()),
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod splice;
+pub(crate) mod tls;
 
 #[cfg(test)]
 mod tests {
@@ -76,17 +100,19 @@ mod tests {
 
     use super::Traffic;
 
-    #[test]
-    fn a_tunnel_carries_every_byte_both_ways_and_passes_each_end_along() {
-        let pair = || {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let near = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-            (near, listener.accept().unwrap().0)
-        };
+    pub(super) fn pair() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let near = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        (near, listener.accept().unwrap().0)
+    }
+
+    /// Sends bytes both ways through `tunnel`, given its two sockets, and returns how many went up
+    /// and came down.
+    pub(super) fn carries_every_byte(
+        tunnel: impl FnOnce(TcpStream, TcpStream) + Send + 'static,
+    ) -> [u64; 2] {
         let ((mut browser, client), (site, mut origin)) = (pair(), pair());
-        let traffic = Arc::new(Traffic::default());
-        let counted = Arc::clone(&traffic);
-        let piped = thread::spawn(move || super::pipe(&client, &site, &counted));
+        let piped = thread::spawn(move || tunnel(client, site));
         let download: Vec<u8> = (0..3_000_000_u32).map(|n| n.to_le_bytes()[1]).collect();
         let upload = b"GET / HTTP/1.1\r\n\r\n".repeat(5_000);
         let sent = download.clone();
@@ -103,9 +129,18 @@ mod tests {
         browser.read_to_end(&mut got).unwrap();
         assert_eq!(origin_side.join().unwrap(), upload);
         assert!(got == download, "{} of {} bytes", got.len(), download.len());
-        piped.join().unwrap().unwrap();
+        piped.join().unwrap();
+        [upload.len(), download.len()].map(|length| u64::try_from(length).unwrap())
+    }
+
+    #[test]
+    fn a_tunnel_carries_every_byte_both_ways_and_passes_each_end_along() {
+        let traffic = Arc::new(Traffic::default());
+        let counted = Arc::clone(&traffic);
+        let lengths = carries_every_byte(move |client, site| {
+            super::pipe(&client, &site, &counted).unwrap();
+        });
         let bytes = traffic.bytes();
-        let lengths = [upload.len(), download.len()].map(|length| u64::try_from(length).unwrap());
         assert_eq!([bytes.sent, bytes.received], lengths);
     }
 

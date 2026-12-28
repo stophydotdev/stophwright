@@ -37,7 +37,8 @@ pub struct Filter {
 pub struct Split {
     /// Domains such as `example.com`, in lowercase.
     pub sites: Vec<String>,
-    /// The proxy for every other host: `http://user:pass@host:port` or `socks5://...`.
+    /// The proxy for every other host: `http://user:pass@host:port`, `https://...` or
+    /// `socks5://...`.
     pub others: String,
 }
 

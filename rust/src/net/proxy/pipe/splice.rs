@@ -5,12 +5,12 @@ use std::io;
 use std::net::{Shutdown, TcpStream};
 use std::os::fd::OwnedFd;
 
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::event::PollFlags;
 use rustix::io::Errno;
 use rustix::pipe::{PipeFlags, SpliceFlags, pipe_with, splice};
 
-use super::super::relay::IDLE_TIMEOUT;
 use super::super::traffic::Traffic;
+use super::ready;
 
 /// The most one splice moves: a pipe's default capacity.
 const SPLICED: usize = 64 * 1024;
@@ -18,8 +18,8 @@ const SPLICED: usize = 64 * 1024;
 /// Splices never wait: `poll` waits for whichever socket either way needs.
 const FLAGS: SpliceFlags = SpliceFlags::MOVE.union(SpliceFlags::NONBLOCK);
 
-/// A socket a way waits for, and whether to read from it or write to it.
-type Wait<'a> = Option<(&'a TcpStream, PollFlags)>;
+/// What a way waits for, if anything.
+type Wait<'a> = Option<super::Wait<'a>>;
 
 /// One way of a tunnel: what `from` sent, `held` bytes of which wait in the pipe for `to`.
 struct Way<'a> {
@@ -112,25 +112,13 @@ pub(super) fn both(client: &TcpStream, site: &TcpStream, traffic: &Traffic) -> i
         Way::new(client, site, &sent)?,
         Way::new(site, client, &received)?,
     ];
-    let idle = Timespec {
-        tv_sec: i64::try_from(IDLE_TIMEOUT.as_secs()).unwrap_or(i64::MAX),
-        tv_nsec: 0,
-    };
     let Some(mut waits) = advance(&mut ways, true) else {
         return blocking(true).map(|()| false);
     };
     while !waits.is_empty() {
-        let mut ready: Vec<_> = waits
-            .iter()
-            .map(|&(socket, how)| PollFd::new(socket, how))
-            .collect();
-        match poll(&mut ready, Some(&idle)) {
-            Ok(0) => {
-                ways.iter_mut().for_each(Way::cut);
-                return Ok(true);
-            }
-            Ok(_) | Err(Errno::INTR) => (),
-            Err(error) => return Err(error.into()),
+        if !ready(&waits)? {
+            ways.iter_mut().for_each(Way::cut);
+            return Ok(true);
         }
         waits = advance(&mut ways, false).unwrap_or_default();
     }

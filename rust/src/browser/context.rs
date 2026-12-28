@@ -36,8 +36,8 @@ pub(crate) const LOOKUP_FOR: Duration = Duration::from_secs(20);
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Context {
-    /// The proxy for this context only: `http://user:pass@host:port` or
-    /// `socks5://user:pass@host:port`, login optional. It runs through a relay in this process.
+    /// The proxy for this context only: `http://user:pass@host:port`, or the same with `https://`
+    /// or `socks5://`, login optional. With `https://` the login travels inside TLS. It runs through a relay in this process.
     pub proxy: Option<String>,
     /// The IANA time zone the context's pages report, such as `America/New_York`. With a proxy
     /// and none given, the proxy's exit picks it.

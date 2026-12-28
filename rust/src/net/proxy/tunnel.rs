@@ -5,6 +5,8 @@ use std::net::{SocketAddr, TcpStream};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use rustls::ClientConnection;
+
 use super::dial::{dial_any, turn};
 use super::guard::Guard;
 use super::handshake::{Timed, http_connect, socks5_connect};
@@ -14,6 +16,7 @@ use super::reach::{self, Ahead};
 use super::share::RELAYS;
 use super::traffic::{Counted, Traffic};
 use super::{Scheme, Upstream, authority};
+use crate::net::tls;
 
 /// How long reaching the upstream and its handshake may take, all together.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -49,8 +52,16 @@ impl Drop for Resolved {
     }
 }
 
-/// A connection to `host:port`, and the tunnel's first bytes, when the proxy sent them with its
-/// reply.
+/// A tunnel ready to carry bytes.
+pub(crate) struct Opened {
+    pub(crate) stream: TcpStream,
+    /// What the bytes on `stream` go through, for a proxy reached over TLS.
+    pub(crate) tls: Option<Box<ClientConnection>>,
+    /// The tunnel's first bytes, when the proxy sent them with its reply.
+    pub(crate) early: Vec<u8>,
+}
+
+/// A connection to `host:port`.
 ///
 /// Only the handshake is sent: no `User-Agent` or other header beyond `Host` and the login. The
 /// upstream socket joins `held` as soon as it connects, so a context that closes mid-handshake cuts
@@ -60,7 +71,7 @@ pub(crate) fn open(
     (host, port): (&str, u16),
     held: &Held<'_>,
     checked: Option<&[SocketAddr]>,
-) -> io::Result<(TcpStream, Vec<u8>)> {
+) -> io::Result<Opened> {
     let until = Instant::now() + HANDSHAKE_TIMEOUT;
     open_until(resolved, (host, port), (held, until), checked)
 }
@@ -71,14 +82,18 @@ fn open_until(
     (host, port): (&str, u16),
     (held, until): (&Held<'_>, Instant),
     checked: Option<&[SocketAddr]>,
-) -> io::Result<(TcpStream, Vec<u8>)> {
+) -> io::Result<Opened> {
     let cut = || resolved.tunnels.is_cut();
     let other = resolved.guard.other_proxy(host);
     let Some(upstream) = resolved.upstream.as_ref().map(|own| other.unwrap_or(own)) else {
         let stream = dial_any(checked.unwrap_or_default(), until, &cut)?;
         held.add(&stream)?;
         stream.set_nodelay(true)?;
-        return Ok((stream, Vec::new()));
+        return Ok(Opened {
+            stream,
+            tls: None,
+            early: Vec::new(),
+        });
     };
     let targets = checked.map_or_else(Vec::new, reach::ipv4_first);
     let names = [host.to_owned()];
@@ -104,7 +119,7 @@ fn through(
     upstream: &Upstream,
     (host, port): (&str, u16),
     (held, until): (&Held<'_>, Instant),
-) -> io::Result<(TcpStream, Vec<u8>)> {
+) -> io::Result<Opened> {
     let cut = || resolved.tunnels.is_cut();
     let worker = Worker {
         lookups: &resolved.lookups,
@@ -123,7 +138,7 @@ fn handshake(
     upstream: &Upstream,
     (host, port): (&str, u16),
     (stream, until): (TcpStream, Instant),
-) -> io::Result<(TcpStream, Vec<u8>)> {
+) -> io::Result<Opened> {
     let login = upstream.login.as_ref();
     let mut timed = Timed {
         stream: &stream,
@@ -133,8 +148,14 @@ fn handshake(
         stream: &mut timed,
         traffic: &resolved.traffic,
     };
+    let mut tls = None;
     let early = match upstream.scheme {
         Scheme::Http => http_connect(&mut counted, login, &authority(host, port))?,
+        Scheme::Https => {
+            let session = tls.insert(Box::new(tls::client(&upstream.host)?));
+            let mut sealed = rustls::Stream::new(&mut **session, &mut counted);
+            http_connect(&mut sealed, login, &authority(host, port))?
+        }
         Scheme::Socks5 => {
             socks5_connect(&mut counted, login, host, port)?;
             Vec::new()
@@ -143,7 +164,7 @@ fn handshake(
     stream.set_read_timeout(None)?;
     stream.set_write_timeout(None)?;
     stream.set_nodelay(true)?;
-    Ok((stream, early))
+    Ok(Opened { stream, tls, early })
 }
 
 #[cfg(test)]

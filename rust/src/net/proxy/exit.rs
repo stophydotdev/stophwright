@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::Upstream;
+use super::guard::Guard;
+use super::{Local, Scheme, Upstream};
 use crate::error::{Error, ErrorKind, Result};
 
 /// `GeoJS` answers with the IANA time zone and ISO country of the address that asks. It is
@@ -82,6 +83,8 @@ impl Lookup {
         Ok(exit)
     }
 
+    /// Goes through a relay to a proxy with TLS, which holds it to its pinned addresses and to the
+    /// name on its certificate.
     fn look_up(&self, proxy: &Upstream, limit: Duration) -> Result<Exit> {
         if limit.is_zero() {
             return Err(Error::new(
@@ -90,17 +93,21 @@ impl Lookup {
             ));
         }
         let failed = |error: &dyn std::fmt::Display| {
-            let message = format!("exit lookup through {}: {error}", proxy.server());
-            Error::new(ErrorKind::Proxy, message)
+            Error::new(ErrorKind::Proxy, format!("exit lookup: {error}"))
         };
-        let client = proxy
+        let relay = (proxy.scheme == Scheme::Https)
+            .then(|| Local::start(Some(proxy), Guard::default()))
+            .transpose()
+            .map_err(|error| failed(&error))?;
+        let relayed = relay.as_ref().map(Local::upstream);
+        let client = (relayed.as_ref().unwrap_or(proxy))
             .client()
             .map_err(|error| Error::new(ErrorKind::Usage, error))?;
         let body = super::agent(Some(client), limit)
             .get(&self.endpoint)
             .call()
             .and_then(|mut reply| reply.body_mut().read_to_string())
-            .map_err(|error| fetch_failed(proxy, &error))?;
+            .map_err(|error| fetch_failed(&error))?;
         let exit: Exit = serde_json::from_str(&body).map_err(|error| failed(&error))?;
         let zone = exit.timezone.split('/').all(|part| {
             let named = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+');
@@ -126,8 +133,8 @@ fn forget_old(dir: &Path) {
     }
 }
 
-fn fetch_failed(proxy: &Upstream, error: &ureq::Error) -> Error {
-    let message = format!("exit lookup through {}: {error}", proxy.server());
+fn fetch_failed(error: &ureq::Error) -> Error {
+    let message = format!("exit lookup: {error}");
     if matches!(error, ureq::Error::Timeout(_)) {
         return Error::new(ErrorKind::Timeout, message);
     }
@@ -160,7 +167,7 @@ mod tests {
     #[test]
     fn the_exit_is_looked_up_through_the_proxy_once() {
         let (origin, cache) = (Origin::start(), cache());
-        for proxy in [Proxy::http(origin.address), Proxy::socks5(origin.address)] {
+        for proxy in Proxy::each(origin.address) {
             let upstream = Upstream::parse(&proxy.url(USER, PASSWORD)).unwrap();
             let lookup = fake_lookup(Some(cache.clone()));
             let exit = lookup.exit_within(&upstream, SOON).unwrap();
@@ -171,14 +178,14 @@ mod tests {
             assert_eq!(proxy.targets().len(), 1, "the second lookup is kept");
         }
         let request = "GET /geo.json HTTP/1.1\r\nhost: geo.test\r\n\r\n";
-        assert_eq!(origin.requests(), [request; 2]);
+        assert_eq!(origin.requests(), [request; 3]);
         std::fs::remove_dir_all(cache).unwrap();
     }
 
     #[test]
     fn a_wrong_password_is_a_proxy_failure_that_keeps_the_password_out_even_with_a_warm_cache() {
         let (origin, cache) = (Origin::start(), cache());
-        for proxy in [Proxy::http(origin.address), Proxy::socks5(origin.address)] {
+        for proxy in Proxy::each(origin.address) {
             let lookup = fake_lookup(Some(cache.clone()));
             let right = Upstream::parse(&proxy.url(USER, PASSWORD)).unwrap();
             let wrong = Upstream::parse(&proxy.url(USER, "secret")).unwrap();
@@ -197,7 +204,7 @@ mod tests {
             assert_eq!(proxy.targets().len(), 1, "the right login stays kept");
         }
         let kept = std::fs::read_dir(&cache).unwrap().count();
-        assert_eq!(kept, 2, "one file per proxy, not per password tried");
+        assert_eq!(kept, 3, "one file per proxy, not per password tried");
         let mode = std::fs::metadata(&cache).unwrap().permissions().mode();
         assert_eq!(mode & 0o077, 0, "other users cannot list the file names");
         std::fs::remove_dir_all(cache).unwrap();
