@@ -20,6 +20,8 @@ await chromium.launch({ headless: false });                   // with a window
 
 Rust starts the browser `Launch::chrome` names, else the one in the variable `STOPHWRIGHT_CHROME`, else the downloaded Chromium. For Google Chrome, give its path. It always runs headless.
 
+In Rust, `Launch { google_chrome: true, .. }` has Chromium say it is Google Chrome of the same version, for sites that refuse Chromium by its name.
+
 ## Keep one browser, in Rust
 
 For a browser you hold yourself instead of a pool:

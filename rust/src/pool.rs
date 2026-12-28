@@ -25,8 +25,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-pub use filter::Filter;
 pub(crate) use filter::loadable;
+pub use filter::{Filter, Split};
 use fleet::Fleet;
 pub use isolated::PageOptions;
 use manager::Manager;

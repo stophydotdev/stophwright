@@ -41,6 +41,7 @@ impl PageOptions {
         asked
             && self.filter.public_only == other.filter.public_only
             && self.filter.name_to_proxy == other.filter.name_to_proxy
+            && self.filter.split == other.filter.split
             && self.context == other.context
     }
 
@@ -51,7 +52,7 @@ impl PageOptions {
         until: Instant,
     ) -> Result<BrowserContext<'b>> {
         let left = until.saturating_duration_since(Instant::now());
-        let made = browser.context_guarded(self.context.clone(), left, self.filter.guard())?;
+        let made = browser.context_guarded(self.context.clone(), left, self.filter.guard()?)?;
         made.deny_downloads()?;
         Ok(made)
     }

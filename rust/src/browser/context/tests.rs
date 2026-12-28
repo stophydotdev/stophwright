@@ -188,18 +188,6 @@ fn a_page_and_a_context_closed_past_the_deadline_still_go() {
 }
 
 #[test]
-fn a_pinned_proxy_keeps_every_checked_address_ipv4_first() {
-    let upstream = crate::net::proxy::Upstream::parse("http://proxy.test:8080").unwrap();
-    let checked: Vec<std::net::SocketAddr> = ["[2001:db8::7]:8080", "192.0.2.7:8080"]
-        .iter()
-        .map(|address| address.parse().unwrap())
-        .collect();
-    let pinned = super::pin(upstream, &checked).unwrap();
-    assert_eq!(pinned.host, "192.0.2.7");
-    assert_eq!(pinned.pinned, [checked[1], checked[0]]);
-}
-
-#[test]
 fn many_reads_in_one_context_each_get_their_own_page_and_leave_one_tab() {
     let site = format!("http://127.0.0.1:{}", testing::serve(pages));
     let browser = Browser::launch(&Launch::default()).unwrap();

@@ -26,7 +26,7 @@ pub use net::block::Blocked;
 pub use net::challenge::Challenge;
 pub use net::proxy::{Allow, Bytes};
 pub use pool::{
-    Admission, Admitted, Filter, Outcome, PageOptions, Pool, Read, Settings, Sizing, Status,
+    Admission, Admitted, Filter, Outcome, PageOptions, Pool, Read, Settings, Sizing, Split, Status,
 };
 pub use read::{Loaded, Until};
 pub use session::{Parked, Session};

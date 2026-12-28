@@ -8,7 +8,6 @@ mod tests;
 
 use std::cell::RefCell;
 use std::fmt;
-use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -23,14 +22,14 @@ use crate::cdp::{Connection, field};
 use crate::error::{Error, ErrorKind, Result};
 use crate::net::challenge::CLEARS_WITHIN;
 use crate::net::proxy::guard::{Guard, Refusals};
-use crate::net::proxy::lookup::{Lookups, Worker};
-use crate::net::proxy::{self, Bytes, Local, Lookup, Upstream, ipv4_first};
+use crate::net::proxy::pin::pinned;
+use crate::net::proxy::{self, Bytes, Local, Lookup, Upstream};
 use crate::state::{self, State};
 pub(crate) use ending::{DISPOSE_TIMEOUT, dispose_later};
 pub(crate) use made::Made;
 
 /// How long a context's exit lookup may take when no read's deadline bounds it.
-const LOOKUP_FOR: Duration = Duration::from_secs(20);
+pub(crate) const LOOKUP_FOR: Duration = Duration::from_secs(20);
 
 /// How to make a browser context. `Context::default()` has no proxy, and the browser's time
 /// zone and language.
@@ -116,7 +115,7 @@ impl Browser {
         &self,
         context: Context,
         lookup_for: Duration,
-        guard: Guard,
+        mut guard: Guard,
     ) -> Result<BrowserContext<'_>> {
         let usage = |error| Error::new(ErrorKind::Usage, error);
         let upstream = context.proxy.as_deref().map(Upstream::parse).transpose();
@@ -124,6 +123,10 @@ impl Browser {
         let upstream = upstream
             .map(|upstream| pinned(upstream, &guard, lookup_for))
             .transpose()?;
+        if let Some(mut others) = guard.others.take() {
+            others.proxy = pinned(others.proxy, &guard, lookup_for)?;
+            guard.others = Some(others);
+        }
         let viewport = context.viewport;
         let phone = viewport.map(|viewport| viewport.agent(&mut self.connection.clone()));
         let phone = phone.transpose()?.flatten();
@@ -218,42 +221,6 @@ impl BrowserContext<'_> {
         let message = format!("could not restore the localStorage of {skipped}");
         Err(Error::new(ErrorKind::Protocol, message))
     }
-}
-
-/// When `guard` asks for public addresses, `upstream` at the public IP address its name resolved
-/// to, so nothing reaches this machine's network through a caller's proxy address, nor resolves it
-/// again.
-fn pinned(upstream: Upstream, guard: &Guard, within: Duration) -> Result<Upstream> {
-    if !guard.public_only {
-        return Ok(upstream);
-    }
-    let public = Guard {
-        allow: None,
-        ..guard.clone()
-    };
-    let until = Instant::now() + within.min(LOOKUP_FOR);
-    let lookups = Lookups::default();
-    let worker = Worker {
-        lookups: &lookups,
-        cut: &|| false,
-    };
-    let checked = public.admit((&upstream.host, upstream.port), (false, until), worker);
-    let refused =
-        |error: std::io::Error| Error::new(ErrorKind::Proxy, format!("the proxy: {error}"));
-    let checked = checked.map_err(refused)?.unwrap_or_default();
-    pin(upstream, &checked).ok_or_else(|| Error::new(ErrorKind::Proxy, "the proxy has no address"))
-}
-
-/// Names `upstream` by the first of the addresses `checked`, IPv4 first, and keeps them all for the
-/// relay to try in turn.
-fn pin(upstream: Upstream, checked: &[SocketAddr]) -> Option<Upstream> {
-    let pinned = ipv4_first(checked);
-    let host = pinned.first()?.ip().to_string();
-    Some(Upstream {
-        host,
-        pinned,
-        ..upstream
-    })
 }
 
 /// Makes a browser context whose requests go through `proxy`, a server address without a login,

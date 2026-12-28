@@ -16,6 +16,11 @@ pub struct Launch {
     /// names, else the Chromium `stophwright install` downloads, when `None`. Microsoft Edge starts
     /// too, but says that it is headless.
     pub chrome: Option<PathBuf>,
+    /// Has Chromium say it is Google Chrome of the same version, in headers, pages and workers. Some
+    /// sites refuse Chromium by its name. Nothing else about the browser changes.
+    pub google_chrome: bool,
+    /// How many processor cores pages and workers see. The machine's own when `None`.
+    pub cores: Option<u32>,
     /// The language the browser reports, such as `de-DE`: `navigator.language`, Intl formats
     /// and `Accept-Language`.
     pub locale: Option<String>,
@@ -35,6 +40,9 @@ pub struct Launch {
     /// How much memory one renderer may hold while a read runs. A renderer past it is killed
     /// and the read fails.
     pub memory: Option<u64>,
+    /// Folders of unpacked extensions, each loaded before the first page opens and in every context.
+    /// Google Chrome refuses them; Chromium takes them.
+    pub extensions: Vec<PathBuf>,
     /// More Chromium switches, such as `--renderer-process-limit=4`, after this crate's own.
     pub args: Vec<String>,
 }
@@ -43,12 +51,15 @@ impl fmt::Debug for Launch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Launch")
             .field("chrome", &self.chrome)
+            .field("google_chrome", &self.google_chrome)
+            .field("cores", &self.cores)
             .field("locale", &self.locale)
             .field("timezone", &self.timezone)
             .field("proxy", &self.proxy.as_deref().map(proxy::shown))
             .field("profile", &self.profile)
             .field("block", &self.block)
             .field("memory", &self.memory)
+            .field("extensions", &self.extensions)
             .field("args", &self.args)
             .finish_non_exhaustive()
     }

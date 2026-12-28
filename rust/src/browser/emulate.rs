@@ -70,6 +70,10 @@ impl Overrides {
         if let Some(locale) = shown.locale {
             calls.push((LOCALE.0, json!({LOCALE.1: locale})));
         }
+        if let Some(cores) = stock.cores {
+            let cores = json!({"hardwareConcurrency": cores});
+            calls.push(("Emulation.setHardwareConcurrencyOverride", cores));
+        }
         let languages = shown.locale.map(accept_language);
         calls.extend(stock.named(languages.as_deref(), shown.phone.as_ref()));
         Self {

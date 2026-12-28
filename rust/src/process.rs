@@ -4,6 +4,7 @@ mod cgroup;
 mod devtools;
 mod endpoint;
 mod environment;
+mod extensions;
 mod guardian;
 mod owned;
 mod profile;
@@ -152,7 +153,8 @@ impl Drop for Browser {
 /// The profile is made last, once nothing else can fail before the spawn.
 pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, String> {
     let chrome = options.launch.browser().map_err(|error| error.message)?;
-    let stock = Stock::of(&chrome, options.block.clone());
+    let mut stock = Stock::of(&chrome, options.block.clone(), options.launch.google_chrome);
+    stock.cores = options.launch.cores;
     let login = options.proxy.as_ref().filter(|proxy| proxy.login.is_some());
     let relay = login
         .map(|proxy| Local::start(Some(proxy), Guard::default()))
@@ -166,6 +168,7 @@ pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, Str
     arguments.push(window(&chrome).to_owned());
     arguments.extend(options.launch.stock(&stock));
     arguments.extend(WEBRTC_PROXY_ONLY.map(str::to_owned));
+    arguments.extend(extensions::switch(&options.launch.extensions));
     arguments.extend(options.launch.args.iter().cloned());
     arguments.push("--no-startup-window".to_owned());
     environment::confine(&mut command)
@@ -210,7 +213,10 @@ pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, Str
     let (devtools, url) =
         devtools::relay(to, from).map_err(|error| format!("DevTools relay: {error}"))?;
     browser.ws_url = url;
-    if let Err(error) = wait_until_ready(browser.pid(), &devtools, stop) {
+    let ready = wait_until_ready(browser.pid(), &devtools, stop);
+    if let Err(error) =
+        ready.and_then(|()| extensions::load(&browser.ws_url, &options.launch.extensions))
+    {
         drop(browser);
         return Err(tail.explain(error));
     }
