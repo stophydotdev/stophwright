@@ -12,11 +12,11 @@ use super::handshake::read_array;
 use super::lookup::Worker;
 #[cfg(target_os = "linux")]
 use super::owner::opened_by;
-use super::pipe::pipe;
+use super::pipe::{self, pipe};
 use super::share::{self, RELAYS, Seat};
 use super::target::read_target;
 use super::traffic::Traffic;
-use super::tunnel::{self, Resolved};
+use super::tunnel::{self, Opened, Resolved};
 
 /// Other platforms have no table of socket owners to read, so every local user can use the
 /// relay while the browser runs, and through it the upstream proxy with its login.
@@ -115,21 +115,31 @@ fn relay(mut client: TcpStream, upstream: &Resolved, user: u32) -> io::Result<()
         Err(_) => 1,
     };
     client.write_all(&[5, reply, 0, 1, 0, 0, 0, 0, 0, 0])?;
-    let (site, early) = site?;
+    let Opened {
+        stream: site,
+        tls,
+        early,
+    } = site?;
     client.write_all(&early)?;
     for socket in [&client, &site] {
         socket.set_read_timeout(Some(IDLE_TIMEOUT))?;
         socket.set_write_timeout(Some(IDLE_TIMEOUT))?;
     }
-    pipe(&client, &site, &upstream.traffic)
+    match tls {
+        Some(mut tls) => pipe::tls::pipe(&client, &site, &mut tls, &upstream.traffic),
+        None => pipe(&client, &site, &upstream.traffic),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+    use std::net::TcpListener;
     use std::time::Duration;
 
     use crate::net::proxy::Upstream;
     use crate::testing::proxies::{Origin, PASSWORD, Proxy, USER, relay};
+    use crate::testing::tls::{STRANGER, TRUSTED, accept};
 
     fn get(through: &str) -> Result<String, ureq::Error> {
         let proxy = Upstream::parse(through).unwrap().client().unwrap();
@@ -144,11 +154,31 @@ mod tests {
     #[test]
     fn a_client_without_a_login_reaches_the_site_through_the_logged_in_upstream() {
         let origin = Origin::start();
-        for upstream in [Proxy::http(origin.address), Proxy::socks5(origin.address)] {
+        for upstream in Proxy::each(origin.address) {
             let page = get(&relay(&upstream.url(USER, PASSWORD))).unwrap();
             assert!(page.contains("<title>"), "{page}");
             assert_eq!(upstream.targets(), ["shop.test:80"]);
             get(&relay(&upstream.url(USER, "wrong"))).unwrap_err();
+        }
+    }
+
+    /// What one client sends inside TLS, and whether it left before the handshake was done.
+    fn heard(listener: &TcpListener, certificate: &'static [u8]) -> (Vec<u8>, bool) {
+        let (mut client, mut tls) = (listener.accept().unwrap().0, accept(certificate));
+        let mut heard = Vec::new();
+        let mut sealed = rustls::Stream::new(&mut tls, &mut client);
+        sealed.read_to_end(&mut heard).unwrap_err();
+        (heard, tls.is_handshaking())
+    }
+
+    #[test]
+    fn a_proxy_whose_certificate_is_not_trusted_or_not_its_own_is_sent_nothing() {
+        for (certificate, host) in [(STRANGER, "localhost"), (TRUSTED, "127.0.0.1")] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let hearing = std::thread::spawn(move || heard(&listener, certificate));
+            get(&relay(&format!("https://{USER}:secret@{host}:{port}"))).unwrap_err();
+            assert_eq!(hearing.join().unwrap(), (Vec::new(), true), "{host}");
         }
     }
 

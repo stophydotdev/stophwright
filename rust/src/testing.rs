@@ -1,6 +1,8 @@
-//! What the tests share: a page server, pages as addresses, and proxies in `proxies`.
+//! What the tests share: a page server, pages as addresses, proxies in `proxies` and a
+//! TLS server in `tls`.
 
 pub(crate) mod proxies;
+pub(crate) mod tls;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};

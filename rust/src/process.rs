@@ -33,7 +33,7 @@ use crate::browser::workers::Workers;
 use crate::cdp::Connection;
 use crate::net::block::Blocker;
 use crate::net::proxy::guard::Guard;
-use crate::net::proxy::{Local, Upstream};
+use crate::net::proxy::{Local, Scheme, Upstream};
 pub(crate) use cgroup::{CGROUPS, Cgroup, own_cgroup};
 use endpoint::wait_until_ready;
 use guardian::Guardian;
@@ -101,7 +101,7 @@ pub(crate) struct Browser {
     pub(crate) stock: Stock,
     /// It stops without the grace to exit on its own.
     hung: bool,
-    /// What carries its traffic to a proxy that needs a login.
+    /// What carries its traffic to a proxy that needs a login or TLS.
     _relay: Option<Local>,
     /// What stops it if this process dies first; called off last, once it stopped.
     _guardian: Option<Guardian>,
@@ -155,8 +155,9 @@ pub(crate) fn start(options: &Options, stop: &AtomicBool) -> Result<Browser, Str
     let chrome = options.launch.browser().map_err(|error| error.message)?;
     let mut stock = Stock::of(&chrome, options.block.clone(), options.launch.google_chrome);
     stock.cores = options.launch.cores;
-    let login = options.proxy.as_ref().filter(|proxy| proxy.login.is_some());
-    let relay = login
+    let needs_relay = |proxy: &&Upstream| proxy.login.is_some() || proxy.scheme == Scheme::Https;
+    let relay = (options.proxy.as_ref())
+        .filter(needs_relay)
         .map(|proxy| Local::start(Some(proxy), Guard::default()))
         .transpose()?;
     let (tail, stderr) = stderr::Tail::pipe()?;

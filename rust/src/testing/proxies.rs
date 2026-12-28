@@ -15,6 +15,7 @@ use crate::net::proxy::guard::Guard;
 use crate::net::proxy::{
     Lookup, Resolved, Traffic, Upstream, hand_off, pipe, read_array, read_target,
 };
+use crate::testing::tls::{TRUSTED, accept};
 
 pub(crate) const USER: &str = "user";
 pub(crate) const PASSWORD: &str = "p@ss";
@@ -56,6 +57,25 @@ impl Proxy {
         Self::start("http", origin, http_handshake)
     }
 
+    /// [`Proxy::http`] behind TLS, reached as `localhost`.
+    fn https(origin: SocketAddr) -> Self {
+        let plain = Self::http(origin);
+        let inner = plain.address;
+        let address = crate::testing::listen(move |client| {
+            let proxy = TcpStream::connect(inner).unwrap();
+            pipe::tls::pipe(&proxy, &client, &mut accept(TRUSTED), &Traffic::default()).ok();
+        });
+        Self {
+            scheme: "https",
+            address,
+            ..plain
+        }
+    }
+
+    pub(crate) fn each(origin: SocketAddr) -> [Self; 3] {
+        [Self::http, Self::socks5, Self::https].map(|start| start(origin))
+    }
+
     /// RFC 1929 user name and password.
     pub(crate) fn socks5(origin: SocketAddr) -> Self {
         Self::start("socks5", origin, |client| {
@@ -93,7 +113,11 @@ impl Proxy {
     pub(crate) fn url(&self, user: &str, password: &str) -> String {
         let encode = |part| utf8_percent_encode(part, NON_ALPHANUMERIC).to_string();
         let (user, password) = (encode(user), encode(password));
-        format!("{}://{user}:{password}@{}", self.scheme, self.address)
+        let host = match self.scheme {
+            "https" => format!("localhost:{}", self.address.port()),
+            _ => self.address.to_string(),
+        };
+        format!("{}://{user}:{password}@{host}", self.scheme)
     }
 
     pub(crate) fn targets(&self) -> Vec<String> {
@@ -168,7 +192,7 @@ fn forward(
         return;
     };
     targets.lock().unwrap().push(target);
-    pipe(
+    pipe::pipe(
         &client,
         &TcpStream::connect(origin).unwrap(),
         &Traffic::default(),

@@ -7,7 +7,7 @@ use crate::browser::context::LOOKUP_FOR;
 use crate::error::{Error, ErrorKind, Result};
 use crate::net::proxy::guard::Guard;
 use crate::net::proxy::lookup::{Lookups, Worker};
-use crate::net::proxy::{Upstream, ipv4_first};
+use crate::net::proxy::{Scheme, Upstream, ipv4_first};
 
 /// When `guard` asks for public addresses, `upstream` at the public IP address its name resolved
 /// to, so nothing reaches this machine's network through a caller's proxy address, nor resolves it
@@ -34,10 +34,14 @@ pub(crate) fn pinned(upstream: Upstream, guard: &Guard, within: Duration) -> Res
 }
 
 /// Names `upstream` by the first of the addresses `checked`, IPv4 first, and keeps them all for the
-/// relay to try in turn.
+/// relay to try in turn. One with TLS keeps its own name, which its certificate must match.
 fn pin(upstream: Upstream, checked: &[SocketAddr]) -> Option<Upstream> {
     let pinned = ipv4_first(checked);
-    let host = pinned.first()?.ip().to_string();
+    let first = pinned.first()?.ip().to_string();
+    let host = match upstream.scheme {
+        Scheme::Https => upstream.host,
+        Scheme::Http | Scheme::Socks5 => first,
+    };
     Some(Upstream {
         host,
         pinned,
@@ -56,6 +60,10 @@ mod tests {
             .iter()
             .map(|address| address.parse().unwrap())
             .collect();
+        let secure = Upstream::parse("https://proxy.test:8080").unwrap();
+        let secure = pin(secure, &checked).unwrap();
+        assert_eq!(secure.host, "proxy.test");
+        assert_eq!(secure.pinned, [checked[1], checked[0]]);
         let pinned = pin(upstream, &checked).unwrap();
         assert_eq!(pinned.host, "192.0.2.7");
         assert_eq!(pinned.pinned, [checked[1], checked[0]]);

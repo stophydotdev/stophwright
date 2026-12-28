@@ -123,7 +123,7 @@ let read = Read {
 };
 ```
 
-`http://` and `socks5://` work. `country` sets the language and time zone. Without it, one request to `GeoJS` through the proxy finds the country, and `no_geo` skips that.
+`http://`, `https://` and `socks5://` work. With `https://`, the login travels inside TLS, and a proxy whose certificate does not match its name is refused. `country` sets the language and time zone. Without it, one request to `GeoJS` through the proxy finds the country, and `no_geo` skips that.
 
 ### Opening many pages at once
 

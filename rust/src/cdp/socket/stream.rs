@@ -1,11 +1,8 @@
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::ops::Deref;
-use std::sync::Arc;
 
-use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, ClientConnection, StreamOwned};
-use rustls_platform_verifier::BuilderVerifierExt;
+use rustls::{ClientConnection, StreamOwned};
 
 pub(super) enum Stream {
     Plain(TcpStream),
@@ -14,15 +11,7 @@ pub(super) enum Stream {
 
 impl Stream {
     pub(super) fn tls(host: &str, socket: TcpStream) -> Result<Self, String> {
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let config = ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .and_then(BuilderVerifierExt::with_platform_verifier)
-            .map_err(|error| error.to_string())?
-            .with_no_client_auth();
-        let name = ServerName::try_from(host.to_owned()).map_err(|error| error.to_string())?;
-        let session = ClientConnection::new(Arc::new(config), name);
-        let session = session.map_err(|error| error.to_string())?;
+        let session = crate::net::tls::client(host).map_err(|error| error.to_string())?;
         Ok(Self::Tls(Box::new(StreamOwned::new(session, socket))))
     }
 }
