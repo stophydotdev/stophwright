@@ -173,6 +173,14 @@ impl BrowserContext<'_> {
             cookies,
             challenge,
         ) = look.taken(navigated)?;
+        let mut html = html;
+        look.requests.note("decided", json!(html.len()));
+        look.requests.watch_on(
+            look.connection,
+            (&attached.session, &attached.id),
+            Duration::from_secs(6),
+        )?;
+        html.push_str(&look.requests.trace());
         let moved = challenge.is_some() || look.requests.moved_to().is_some();
         let came = Came::of(response.as_ref().filter(|_| !moved || status == 0));
         let caps = &self.browser.caps;

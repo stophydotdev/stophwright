@@ -33,6 +33,8 @@ const AFTER_DATA: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 struct Seen {
+    began: Option<Instant>,
+    log: Vec<Value>,
     session: String,
     frame: String,
     site: Site,
@@ -64,9 +66,48 @@ enum Kind {
 }
 
 impl Seen {
+    fn at(&self, now: Instant) -> u128 {
+        self.began
+            .map_or(0, |began| now.saturating_duration_since(began).as_millis())
+    }
+
     /// Notes a network event; true unless something after this needs it.
     fn network(&mut self, event: &Event, now: Instant) -> bool {
         let id = text(&event.params, "/requestId").unwrap_or_default();
+        let at = self.at(now);
+        let part = |key: &str| text(&event.params, key).unwrap_or_default().to_owned();
+        match event.method.as_str() {
+            "Network.requestWillBeSent" => {
+                let url = part("/request/url");
+                let own = self.site.owns(&url);
+                let path: String = url
+                    .split(['?', '#'])
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(120)
+                    .collect();
+                let main = part("/frameId") == self.frame;
+                self.log.push(json!([
+                    "ask",
+                    at,
+                    id,
+                    part("/type"),
+                    own,
+                    main,
+                    path,
+                    part("/request/method")
+                ]));
+            }
+            "Network.responseReceived" => {
+                self.log
+                    .push(json!(["came", at, id, part("/response/mimeType")]))
+            }
+            "Network.loadingFinished" | "Network.loadingFailed" => {
+                self.log.push(json!(["end", at, id]))
+            }
+            _ => {}
+        }
         match event.method.as_str() {
             "Network.requestWillBeSent" => self.asked(id, event, now),
             "Network.responseReceived" => return !self.came(id, event),
@@ -131,6 +172,10 @@ impl Seen {
 
     fn page(&mut self, event: &Event, now: Instant) {
         let named = |key| text(&event.params, key);
+        let at = self.at(now);
+        if event.method == "Page.lifecycleEvent" && named("/frameId") == Some(&self.frame) {
+            self.log.push(json!(["life", at, named("/name")]));
+        }
         if event.method == "Page.frameNavigated" && named("/frame/id") == Some(&self.frame) {
             self.loader = named("/frame/loaderId").map(str::to_owned);
             self.showed(named("/frame/url").unwrap_or_default(), now);
@@ -182,6 +227,7 @@ impl Requests {
     /// document came; without, only a document that may be a challenge keeps them.
     pub(crate) fn watch(connection: &Connection, tab: &Attached, keep: bool) -> Self {
         let seen = Rc::new(RefCell::new(Seen {
+            began: Some(Instant::now()),
             session: tab.session.clone(),
             frame: tab.id.clone(),
             ..Seen::default()
@@ -219,6 +265,35 @@ impl Requests {
     /// document is still being parsed.
     pub(crate) fn busy(&self) -> bool {
         self.seen.borrow().busy(Instant::now())
+    }
+
+    pub(crate) fn note(&self, what: &str, more: Value) {
+        let mut seen = self.seen.borrow_mut();
+        let at = seen.at(Instant::now());
+        seen.log.push(json!([what, at, more]));
+    }
+
+    pub(crate) fn trace(&self) -> String {
+        let log = Value::from(self.seen.borrow().log.clone()).to_string();
+        format!("<!--TRACE{}ECART-->", log.replace("--", "- -"))
+    }
+
+    /// Looks at the page for `most`, whatever it does.
+    pub(crate) fn watch_on(
+        &self,
+        connection: &mut Connection,
+        tab: (&str, &str),
+        most: Duration,
+    ) -> crate::error::Result<()> {
+        let ends = Instant::now() + most;
+        while Instant::now() < ends {
+            connection.read_until(Duration::from_millis(125), "a look", || false)?;
+            let asked = Instant::now();
+            let shown = crate::cdp::read::isolated(connection, tab, LOOKS).unwrap_or(Value::Null);
+            let took = u64::try_from(asked.elapsed().as_millis()).unwrap_or(0);
+            self.note("look", json!([took, shown]));
+        }
+        Ok(())
     }
 
     /// The loader of the document the page shows, unless a request or a header already tells that
@@ -264,6 +339,11 @@ impl Drop for Requests {
         }
     }
 }
+
+const LOOKS: &str = "(() => { const s = document.body ? document.body.innerText : ''; let h = 0; \
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; \
+    const t = setTimeout(() => {}, 0); clearTimeout(t); \
+    return [s.trim().length, h, s.includes('LATE-TEXT-'), document.readyState, t]; })()";
 
 struct Watch {
     seen: Rc<RefCell<Seen>>,

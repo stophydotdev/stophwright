@@ -71,7 +71,7 @@ impl BrowserContext<'_> {
             came_within(connection, load_fired(tab), left(), "load")?;
         }
         let active = waiting.requests.active();
-        let inline = !active && has_script(connection, tab)?;
+        let inline = false;
         let least = |quiet| match (left().is_zero(), quiet) {
             (false, false) => waiting.enough,
             (false, true) if active || inline && began.elapsed() < INLINE_FOR => BLANK,
@@ -108,15 +108,6 @@ impl BrowserContext<'_> {
         let asked = (waiting.wanted, waiting.requests, waiting.ends);
         let shot = self.shoot(connection, tab, asked)?;
         Ok(Some(shot).filter(|shot| shot.0.length >= least))
-    }
-}
-
-/// A page that moves on as it is asked has one, as far as anyone can tell.
-fn has_script(connection: &mut Connection, tab: &Attached) -> Result<bool> {
-    let expression = "document.querySelector('script') !== null";
-    match isolated(connection, (&tab.session, &tab.id), expression) {
-        Err(failure) if moved_on(&failure) => Ok(true),
-        found => Ok(found?.as_bool().unwrap_or(true)),
     }
 }
 

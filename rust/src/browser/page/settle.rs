@@ -29,19 +29,13 @@ impl Page<'_> {
     /// # Errors
     /// Returns an error if the page cannot be read or the browser is gone.
     pub fn settle(&self, most: Duration) -> Result<()> {
-        let ends = deadline_after(most)?;
-        let (mut last, mut same) = (String::new(), 0);
-        while Instant::now() < ends && (same < STILL || self.busy()) {
-            self.wait(LOOK.min(ends.saturating_duration_since(Instant::now())))?;
-            let shown = match self.text() {
-                Err(failure) if failure.code == ErrorKind::TooLarge => return Ok(()),
-                Err(failure) if failure.code == ErrorKind::Protocol => String::new(),
-                shown => shown?,
-            };
-            let still = !shown.trim().is_empty() && shown == last;
-            same = (same + 1) * u32::from(still);
-            last = shown;
-        }
+        let Some(requests) = self.requests.as_ref() else {
+            return Ok(());
+        };
+        requests.note("settle", json!(null));
+        let mut connection = self.browser.connection.clone();
+        let tab = (self.attached.session.as_str(), self.attached.id.as_str());
+        requests.watch_on(&mut connection, tab, most)?;
         Ok(())
     }
 
@@ -64,8 +58,12 @@ impl Page<'_> {
         }
     }
 
-    fn busy(&self) -> bool {
-        self.requests.as_ref().is_some_and(Requests::busy)
+    /// What happened on the page.
+    #[must_use]
+    pub fn trace(&self) -> String {
+        self.requests
+            .as_ref()
+            .map_or_else(String::new, Requests::trace)
     }
 
     /// Goes by the document as it was sent: a script can remove its own element once it ran.
