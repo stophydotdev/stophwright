@@ -108,6 +108,8 @@ fn log_in(pool: &Pool) -> Result<String, Error> {
 
 To pause, call `page.wait(time)`, not `thread::sleep`: what the page starts waits until you call this library.
 
+To wait until a page is done, call `page.settle(most)`. It ends once the text stays the same and nothing the page asked its own site for is still out. `page.may_change()` is `false` for a document without scripts, frames or animations, so you can skip the wait.
+
 ### Using a proxy and a time limit
 
 ```rust,no_run

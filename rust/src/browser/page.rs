@@ -3,6 +3,7 @@
 
 mod act;
 mod lifecycle;
+mod settle;
 mod typing;
 
 use std::time::{Duration, Instant};
@@ -18,7 +19,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::net::challenge::{self, Challenge};
 use crate::net::proxy::guard::Refusals;
 use crate::pool::loadable;
-use crate::read::Came;
+use crate::read::{Came, Requests};
 
 /// How often a look starts again when the page moves on first.
 const TRIES: usize = 10;
@@ -38,6 +39,8 @@ pub struct Page<'a> {
     watching: Option<Watching>,
     /// The response of the last [`Page::goto`], for the first [`Page::challenge`] after it.
     response: Option<Value>,
+    /// What the page asks for since the last [`Page::goto`], for [`Page::settle`].
+    requests: Option<Requests>,
     refusals: Refusals,
 }
 
@@ -83,6 +86,8 @@ impl Page<'_> {
         self.doing(format!("loading {url}"));
         let began = Instant::now();
         let mut connection = self.browser.connection.clone();
+        let watched = Requests::watch(&connection, &self.attached, true);
+        self.requests = Some(watched);
         let went = if std::mem::take(&mut self.fresh) {
             navigate::navigate(&mut connection, &self.attached, url, None)
                 .map(|navigated| navigated.response)

@@ -72,6 +72,7 @@ impl<'a> Page<'a> {
             web_only: false,
             watching: None,
             response: None,
+            requests: None,
             refusals: Refusals::default(),
         }
     }
@@ -86,6 +87,7 @@ impl Page<'_> {
 
 impl Drop for Page<'_> {
     fn drop(&mut self) {
+        drop(self.requests.take());
         let mut connection = self.browser.connection.clone();
         connection.unguard(&self.attached.session);
         match &self.closes {

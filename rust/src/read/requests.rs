@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::browser::tab::Attached;
 use crate::cdp::{Connection, Event, Handling, Inline, Link, text};
@@ -37,6 +37,8 @@ struct Seen {
     out: HashMap<String, (Kind, Instant)>,
     /// Until when the script or data that came last may still change the page.
     changing: Option<Instant>,
+    /// [`Seen::changing`], also for data that took longer than [`AGE`].
+    settling: Option<Instant>,
     /// The loader of the newest document in the main frame.
     loader: Option<String>,
     parsed: Option<Instant>,
@@ -47,6 +49,8 @@ struct Seen {
     shown: u32,
     /// Whether the page ran a script from a file or asked for data.
     active: bool,
+    /// Whether a document came with a header that loads the page again or moves it on.
+    refreshes: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,8 +79,12 @@ impl Seen {
         if text(&event.params, "/response/mimeType") == Some("text/event-stream") {
             self.out.remove(id);
         }
-        text(&event.params, "/frameId") == Some(&self.frame)
-            && text(&event.params, "/type") == Some("Document")
+        let document = text(&event.params, "/frameId") == Some(&self.frame)
+            && text(&event.params, "/type") == Some("Document");
+        let headers = event.params.pointer("/response/headers");
+        let mut headers = headers.and_then(Value::as_object).into_iter().flatten();
+        self.refreshes |= document && headers.any(|(name, _)| name.eq_ignore_ascii_case("refresh"));
+        document
     }
 
     fn asked(&mut self, id: &str, event: &Event, now: Instant) {
@@ -109,6 +117,7 @@ impl Seen {
             Kind::Data => AFTER_DATA,
             Kind::Script | Kind::Document => return,
         };
+        self.settling = self.settling.max(Some(now + after));
         if now.saturating_duration_since(asked) <= AGE {
             self.changing = self.changing.max(Some(now + after));
         }
@@ -145,11 +154,17 @@ impl Seen {
         let out = self.out.values().map(|(_, asked)| *asked + AGE).max();
         out.max(self.changing)
     }
+
+    /// [`Seen::rests`] for a caller with a limit of its own: a request counts for as long as it is
+    /// out.
+    fn busy(&self, now: Instant) -> bool {
+        self.parsing || !self.out.is_empty() || self.settling.is_some_and(|until| until > now)
+    }
 }
 
 /// The requests of one tab's page until this drops, which turns the tab's network events off. It
 /// takes them off the connection as they come, but for the response each document came in.
-pub(super) struct Requests {
+pub(crate) struct Requests {
     connection: Connection,
     seen: Rc<RefCell<Seen>>,
     watching: Option<Handling>,
@@ -158,7 +173,7 @@ pub(super) struct Requests {
 impl Requests {
     /// Watches the tab before it navigates. With `keep`, its network events stay on once its
     /// document came; without, only a document that may be a challenge keeps them.
-    pub(super) fn watch(connection: &Connection, tab: &Attached, keep: bool) -> Self {
+    pub(crate) fn watch(connection: &Connection, tab: &Attached, keep: bool) -> Self {
         let seen = Rc::new(RefCell::new(Seen {
             session: tab.session.clone(),
             frame: tab.id.clone(),
@@ -191,6 +206,20 @@ impl Requests {
     /// Whether the page ran a script from a file or asked for data, so it may fill in later.
     pub(super) fn active(&self) -> bool {
         self.seen.borrow().active
+    }
+
+    /// Whether data or a script the page asked its own site for is out or came a moment ago, or its
+    /// document is still being parsed.
+    pub(crate) fn busy(&self) -> bool {
+        self.seen.borrow().busy(Instant::now())
+    }
+
+    /// The loader of the document the page shows, unless a request or a header already tells that
+    /// the page may change.
+    pub(crate) fn idle_document(&self) -> Option<String> {
+        let seen = self.seen.borrow();
+        let may_change = seen.active || seen.refreshes || seen.busy(Instant::now());
+        seen.loader.clone().filter(|_| !may_change)
     }
 
     /// A page that loads itself again and again goes nowhere new.

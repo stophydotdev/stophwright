@@ -34,6 +34,10 @@ pub(super) const THIN: u64 = 700;
 /// can work for seconds without a request.
 const BLANK: u64 = 50;
 
+/// How long a quiet page may show less than [`BLANK`] when all its scripts are inline: a timer may
+/// still fill it, and a page that stays this empty is rare.
+const INLINE_FOR: Duration = Duration::from_secs(2);
+
 pub(super) struct Waiting<'a> {
     pub(super) ends: Instant,
     pub(super) wanted: Wanted,
@@ -53,7 +57,8 @@ impl BrowserContext<'_> {
     /// moved on to another document sends only that one's. A page a script sends on to another
     /// address gets [`SETTLE_FOR`] again there, so a slow chain of them is followed to its end, for
     /// at most half of what the deadline leaves. Chromium's `networkIdle` tells an app shell still
-    /// fetching its data from a small page, unless the page runs scripts and shows under [`BLANK`].
+    /// fetching its data from a small page, unless the page runs scripts and shows under [`BLANK`],
+    /// for at most [`INLINE_FOR`] when none of them came from a file.
     pub(super) fn settle(
         &self,
         connection: &mut Connection,
@@ -65,10 +70,12 @@ impl BrowserContext<'_> {
         if waiting.loader.is_some() && !waiting.load_came {
             came_within(connection, load_fired(tab), left(), "load")?;
         }
-        let blank = if waiting.requests.active() { BLANK } else { 0 };
+        let active = waiting.requests.active();
+        let inline = !active && has_script(connection, tab)?;
         let least = |quiet| match (left().is_zero(), quiet) {
             (true, _) => 0,
-            (false, true) => blank,
+            (false, true) if active || inline && began.elapsed() < INLINE_FOR => BLANK,
+            (false, true) => 0,
             (false, false) => waiting.enough,
         };
         let mut quiet = waiting.loader.is_none();
@@ -102,6 +109,15 @@ impl BrowserContext<'_> {
         let asked = (waiting.wanted, waiting.requests, waiting.ends);
         let shot = self.shoot(connection, tab, asked)?;
         Ok(Some(shot).filter(|shot| shot.0.length >= least))
+    }
+}
+
+/// A page that moves on as it is asked has one, as far as anyone can tell.
+fn has_script(connection: &mut Connection, tab: &Attached) -> Result<bool> {
+    let expression = "document.querySelector('script') !== null";
+    match isolated(connection, (&tab.session, &tab.id), expression) {
+        Err(failure) if moved_on(&failure) => Ok(true),
+        found => Ok(found?.as_bool().unwrap_or(true)),
     }
 }
 
