@@ -39,7 +39,7 @@ impl Page<'_> {
                 shown => shown?,
             };
             let still = !shown.trim().is_empty() && shown == last;
-            same = if still { same + 1 } else { 0 };
+            same = (same + 1) * u32::from(still);
             last = shown;
         }
         Ok(())

@@ -73,10 +73,9 @@ impl BrowserContext<'_> {
         let active = waiting.requests.active();
         let inline = !active && has_script(connection, tab)?;
         let least = |quiet| match (left().is_zero(), quiet) {
-            (true, _) => 0,
-            (false, true) if active || inline && began.elapsed() < INLINE_FOR => BLANK,
-            (false, true) => 0,
             (false, false) => waiting.enough,
+            (false, true) if active || inline && began.elapsed() < INLINE_FOR => BLANK,
+            _ => 0,
         };
         let mut quiet = waiting.loader.is_none();
         let mut shown = waiting.requests.moved_to();

@@ -52,8 +52,8 @@ struct Seen {
     shown: u32,
     /// Whether the page ran a script from a file or asked for data.
     active: bool,
-    /// Whether a document came with a header that loads the page again or moves it on.
-    refreshes: bool,
+    /// The loader of the newest document with a header that loads it again or moves it on.
+    refreshes: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,7 +86,9 @@ impl Seen {
             && text(&event.params, "/type") == Some("Document");
         let headers = event.params.pointer("/response/headers");
         let mut headers = headers.and_then(Value::as_object).into_iter().flatten();
-        self.refreshes |= document && headers.any(|(name, _)| name.eq_ignore_ascii_case("refresh"));
+        if document && headers.any(|(name, _)| name.eq_ignore_ascii_case("refresh")) {
+            self.refreshes = text(&event.params, "/loaderId").map(str::to_owned);
+        }
         document
     }
 
@@ -223,7 +225,8 @@ impl Requests {
     /// the page may change.
     pub(crate) fn idle_document(&self) -> Option<String> {
         let seen = self.seen.borrow();
-        let may_change = seen.active || seen.refreshes || seen.busy(Instant::now());
+        let refreshes = seen.refreshes.is_some() && seen.refreshes == seen.loader;
+        let may_change = seen.active || refreshes || seen.busy(Instant::now());
         seen.loader.clone().filter(|_| !may_change)
     }
 
