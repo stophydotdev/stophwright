@@ -119,13 +119,16 @@ impl Seen {
         }
         if kind == Kind::Document || self.site.owns(url) {
             self.out.retain(|_, (_, asked)| *asked + HELD > now);
-            let address = url.split(['?', '#']).next().unwrap_or_default();
             let sent = text(&event.params, "/request/postData").unwrap_or_default();
-            if kind == Kind::Data && !self.asked_for.insert(format!("{address} {sent}")) {
-                self.again.insert(id.to_owned());
-            }
+            let again = kind == Kind::Data && self.repeats(url, sent);
+            self.again.extend(again.then(|| id.to_owned()));
             self.out.entry(id.to_owned()).or_insert((kind, now));
         }
+    }
+
+    fn repeats(&mut self, url: &str, sent: &str) -> bool {
+        let address = url.split(['?', '#']).next().unwrap_or_default();
+        !self.asked_for.insert(format!("{address} {sent}"))
     }
 
     fn ended(&mut self, id: &str, now: Instant) {

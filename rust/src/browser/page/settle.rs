@@ -16,6 +16,13 @@ const LEAST: Duration = Duration::from_millis(750);
 /// How many looks in a row must find the text of the look before.
 const STILL: u32 = 2;
 
+struct Looks {
+    began: Instant,
+    last: String,
+    /// How many looks in a row found [`Looks::last`].
+    same: u32,
+}
+
 impl Page<'_> {
     /// Waits until the page shows some text that stayed the same for half a second. One that shows
     /// little also waits for the data and scripts it asked its own site for, but not for an address
@@ -28,30 +35,43 @@ impl Page<'_> {
     /// # Errors
     /// Returns an error if the page cannot be read or the browser is gone.
     pub fn settle(&self, most: Duration) -> Result<()> {
-        let began = Instant::now();
         let ends = deadline_after(most)?;
-        let (mut last, mut same) = (String::new(), 0);
-        loop {
-            let shown = match self.text() {
-                Err(failure) if failure.code == ErrorKind::TooLarge => return Ok(()),
-                Err(failure) if failure.code == ErrorKind::Protocol => String::new(),
-                shown => shown?,
-            };
-            let still = !shown.trim().is_empty() && shown == last;
-            same = (same + 1) * u32::from(still);
-            let looked = same >= STILL && began.elapsed() >= LEAST;
-            let left = ends.saturating_duration_since(Instant::now());
-            if left.is_zero() || looked && !self.fills(&shown) || same > 0 && self.is_idle()? {
-                return Ok(());
-            }
-            last = shown;
-            self.wait(LOOK.min(left))?;
+        let mut looks = Looks {
+            began: Instant::now(),
+            last: String::new(),
+            same: 0,
+        };
+        while Instant::now() < ends && self.changes(&mut looks)? {
+            self.wait(LOOK.min(ends.saturating_duration_since(Instant::now())))?;
+        }
+        Ok(())
+    }
+
+    /// Looks at the page once more, and says whether it may still change.
+    fn changes(&self, looks: &mut Looks) -> Result<bool> {
+        let Some(shown) = self.shown()? else {
+            return Ok(false);
+        };
+        let still = !shown.trim().is_empty() && shown == looks.last;
+        looks.same = (looks.same + 1) * u32::from(still);
+        let looked = looks.same >= STILL && looks.began.elapsed() >= LEAST;
+        let done = looked && !self.fills(&shown) || looks.same > 0 && self.is_idle()?;
+        looks.last = shown;
+        Ok(!done)
+    }
+
+    /// The text of the page, empty while it moves on. `None` when there is too much to compare.
+    fn shown(&self) -> Result<Option<String>> {
+        match self.text() {
+            Err(failure) if failure.code == ErrorKind::TooLarge => Ok(None),
+            Err(failure) if failure.code == ErrorKind::Protocol => Ok(Some(String::new())),
+            shown => shown.map(Some),
         }
     }
 
     /// Whether a page that shows only `shown` waits for more of its own.
     fn fills(&self, shown: &str) -> bool {
-        let thin = (shown.chars().count() as u64) < THIN;
+        let thin = u64::try_from(shown.chars().count()).is_ok_and(|count| count < THIN);
         thin && self.requests.as_ref().is_some_and(Requests::bring_text)
     }
 
