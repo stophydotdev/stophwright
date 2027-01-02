@@ -15,10 +15,8 @@ const LOOK: Duration = Duration::from_millis(250);
 /// How many looks in a row must find the text of the look before.
 const STILL: u32 = 2;
 
-/// Markup that runs a script, moves the page on or holds a frame that may.
-const MOVES: [&str; 6] = [
-    "<script", "<iframe", "<frame", "<object", "<embed", "refresh",
-];
+/// Markup that runs a script or holds a frame that may.
+const MOVES: [&str; 5] = ["<script", "<iframe", "<frame", "<object", "<embed"];
 
 impl Page<'_> {
     /// Waits until the page shows some text that stayed the same for half a second, and no data or
@@ -76,7 +74,8 @@ impl Page<'_> {
         let mut connection = self.browser.connection.clone();
         let session = self.attached.session.as_str();
         let tab = (session, self.attached.id.as_str());
-        let quiet = "document.contentType === 'text/html' && document.getAnimations().length === 0";
+        let quiet = "document.contentType === 'text/html' && document.getAnimations().length === 0 \
+                     && !document.querySelector('meta[http-equiv=refresh i]')";
         if read::isolated(&mut connection, tab, quiet)?.as_bool() != Some(true) {
             return Ok(false);
         }
@@ -126,6 +125,7 @@ mod tests {
             "/timer" => "<p>Shop</p><p id=out></p><script>document.currentScript.remove(); \
                          setTimeout(() => { out.textContent = 'filled' }, 600)</script>"
                 .to_owned(),
+            "/moves" => "<meta http-equiv='ref&#114;esh' content='1;url=/fixed'><p>Shop</p>".into(),
             "/fixed" => "<title>Shop</title><p>Nothing here moves</p>".to_owned(),
             other => {
                 let millis = other.strip_prefix("/after/").and_then(|at| at.parse().ok());
@@ -150,7 +150,13 @@ mod tests {
         let started = Instant::now();
         page.settle(MOST).unwrap();
         let took = started.elapsed();
-        assert!(took >= MOST && took < MOST * 3 / 2, "{took:?}");
+        assert!(took > MOST / 2 && took < MOST * 3 / 2, "{took:?}");
+        let again = Instant::now();
+        page.settle(MOST).unwrap();
+        let took_again = again.elapsed();
+        assert!(took_again < MOST / 2, "{took_again:?}");
+        page.goto(&format!("{site}/moves")).unwrap();
+        assert!(page.may_change().unwrap());
         page.goto(&format!("{site}/fixed")).unwrap();
         assert!(!page.may_change().unwrap());
     }
@@ -164,7 +170,6 @@ mod tests {
             "<SCRIPT>1</SCRIPT>",
             "<body class=a\nonLoad = 'go()'>",
             "<img src='x'onerror=go()>",
-            "<meta http-equiv=refresh content=1>",
             "<iframe src=/ad></iframe>",
         ] {
             assert!(!holds_no_code(moving), "{moving}");

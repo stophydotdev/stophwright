@@ -34,8 +34,8 @@ pub(super) const THIN: u64 = 700;
 /// can work for seconds without a request.
 const BLANK: u64 = 50;
 
-/// How long a quiet page may show less than [`BLANK`] when all its scripts are inline: a timer may
-/// still fill it, and a page that stays this empty is rare.
+/// How long a quiet page may show less than [`BLANK`] when it has a script but was seen to ask for
+/// nothing: a timer may still fill it, and a page that stays this empty is rare.
 const INLINE_FOR: Duration = Duration::from_secs(2);
 
 pub(super) struct Waiting<'a> {
@@ -58,7 +58,7 @@ impl BrowserContext<'_> {
     /// address gets [`SETTLE_FOR`] again there, so a slow chain of them is followed to its end, for
     /// at most half of what the deadline leaves. Chromium's `networkIdle` tells an app shell still
     /// fetching its data from a small page, unless the page runs scripts and shows under [`BLANK`],
-    /// for at most [`INLINE_FOR`] when none of them came from a file.
+    /// for at most [`INLINE_FOR`] when it was not seen to ask for any.
     pub(super) fn settle(
         &self,
         connection: &mut Connection,

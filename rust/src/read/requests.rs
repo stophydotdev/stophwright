@@ -22,6 +22,9 @@ use own::Site;
 /// Past this age a request no longer holds the read: a long poll never ends by itself.
 const AGE: Duration = Duration::from_millis(2_500);
 
+/// [`AGE`] for a caller that waits on the page itself, so one that never ends holds it only once.
+const HELD: Duration = Duration::from_secs(4);
+
 /// How long the page may take to use a script that came once it was parsed, or to ask for more.
 const AFTER_SCRIPT: Duration = Duration::from_millis(150);
 
@@ -104,6 +107,7 @@ impl Seen {
             self.site = Site::of(url);
         }
         if kind == Kind::Document || self.site.owns(url) {
+            self.out.retain(|_, (_, asked)| *asked + HELD > now);
             self.out.entry(id.to_owned()).or_insert((kind, now));
         }
     }
@@ -155,10 +159,11 @@ impl Seen {
         out.max(self.changing)
     }
 
-    /// [`Seen::rests`] for a caller with a limit of its own: a request counts for as long as it is
-    /// out.
+    /// Whether the page has reason to change, with requests out for up to [`HELD`].
     fn busy(&self, now: Instant) -> bool {
-        self.parsing || !self.out.is_empty() || self.settling.is_some_and(|until| until > now)
+        let mut out = self.out.values();
+        let held = out.any(|(_, asked)| *asked + HELD > now);
+        held || self.parsing || self.settling.is_some_and(|until| until > now)
     }
 }
 
