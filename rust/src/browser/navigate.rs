@@ -19,13 +19,18 @@ pub(crate) use open::{Navigated, navigate};
 const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Opens `url` in the tab and waits for that document's load event. Returns the response the
-/// document came in, as `Network.Response`, when one came.
+/// document came in, as `Network.Response`, when one came, and forgets that of an earlier one.
 pub(crate) fn goto(
     connection: &mut Connection,
     tab: &Attached,
     url: &str,
 ) -> Result<Option<Value>> {
     tab::watch_lifecycle(connection, tab)?;
+    let earlier = |event: &Event| is_document(event, tab);
+    while connection
+        .wait_for(earlier, Duration::ZERO, "an earlier page")
+        .is_ok()
+    {}
     watch_responses(connection, tab)?;
     navigate(connection, tab, url, None).map(|navigated| navigated.response)
 }

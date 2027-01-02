@@ -126,6 +126,11 @@ mod tests {
                          setTimeout(() => { out.textContent = 'filled' }, 600)</script>"
                 .to_owned(),
             "/moves" => "<meta http-equiv='ref&#114;esh' content='1;url=/fixed'><p>Shop</p>".into(),
+            "/missing" => {
+                "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n\
+                           <p>No such page</p>"
+                    .to_owned()
+            }
             "/fixed" => "<title>Shop</title><p>Nothing here moves</p>".to_owned(),
             other => {
                 let millis = other.strip_prefix("/after/").and_then(|at| at.parse().ok());
@@ -157,6 +162,9 @@ mod tests {
         assert!(took_again < MOST / 2, "{took_again:?}");
         page.goto(&format!("{site}/moves")).unwrap();
         assert!(page.may_change().unwrap());
+        page.wait(Duration::from_millis(1_500)).unwrap();
+        let missing = page.goto(&format!("{site}/missing")).unwrap();
+        assert_eq!(missing.status, 404, "took an earlier page's answer");
         page.goto(&format!("{site}/fixed")).unwrap();
         assert!(!page.may_change().unwrap());
     }

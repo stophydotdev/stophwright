@@ -14,7 +14,6 @@ use crate::browser::caps::too_large;
 use crate::browser::emulate::Watching;
 use crate::browser::page::lifecycle::Closes;
 use crate::browser::{Browser, navigate, tab};
-use crate::cdp::Event;
 use crate::cdp::read::{self, SIZE};
 use crate::error::{Error, ErrorKind, Result};
 use crate::net::challenge::{self, Challenge};
@@ -87,11 +86,6 @@ impl Page<'_> {
         self.doing(format!("loading {url}"));
         let began = Instant::now();
         let mut connection = self.browser.connection.clone();
-        let stale = |event: &Event| navigate::is_document(event, &self.attached);
-        while connection
-            .wait_for(stale, Duration::ZERO, "an earlier page")
-            .is_ok()
-        {}
         let watched = Requests::watch(&connection, &self.attached, true);
         self.requests = Some(watched);
         let went = if std::mem::take(&mut self.fresh) {
