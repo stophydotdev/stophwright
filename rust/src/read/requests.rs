@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -52,10 +53,8 @@ struct Seen {
     shown: u32,
     /// Whether the page ran a script from a file or asked for data.
     active: bool,
-    /// The data asked for, by address without its query and what was sent along, and the requests
-    /// out for some that was asked for before, as a page that polls does.
-    asked_for: HashSet<String>,
-    again: HashSet<String>,
+    /// The data asked for, as a hash of its address without the query and of what was sent along.
+    asked_for: HashSet<u64>,
     /// Every request and socket still open, whatever asked for it, and when the last one closed.
     open: HashSet<String>,
     closed: Option<Instant>,
@@ -65,6 +64,8 @@ struct Seen {
 enum Kind {
     Script,
     Data,
+    /// Data the page asked for before, as one that polls does.
+    Again,
     Document,
 }
 
@@ -120,15 +121,20 @@ impl Seen {
         if kind == Kind::Document || self.site.owns(url) {
             self.out.retain(|_, (_, asked)| *asked + HELD > now);
             let sent = text(&event.params, "/request/postData").unwrap_or_default();
-            let again = kind == Kind::Data && self.repeats(url, sent);
-            self.again.extend(again.then(|| id.to_owned()));
+            let kind = self.counted(kind, url, sent);
             self.out.entry(id.to_owned()).or_insert((kind, now));
         }
     }
 
-    fn repeats(&mut self, url: &str, sent: &str) -> bool {
+    /// `kind`, or [`Kind::Again`] for data the page asked for before.
+    fn counted(&mut self, kind: Kind, url: &str, sent: &str) -> Kind {
         let address = url.split(['?', '#']).next().unwrap_or_default();
-        !self.asked_for.insert(format!("{address} {sent}"))
+        let mut hasher = DefaultHasher::new();
+        (address, sent).hash(&mut hasher);
+        if kind == Kind::Data && !self.asked_for.insert(hasher.finish()) {
+            return Kind::Again;
+        }
+        kind
     }
 
     fn ended(&mut self, id: &str, now: Instant) {
@@ -137,10 +143,10 @@ impl Seen {
         };
         let after = match kind {
             Kind::Script if self.parsed.is_some() => AFTER_SCRIPT,
-            Kind::Data => AFTER_DATA,
+            Kind::Data | Kind::Again => AFTER_DATA,
             Kind::Script | Kind::Document => return,
         };
-        if !self.again.remove(id) {
+        if kind != Kind::Again {
             self.settling = self.settling.max(Some(now + after));
         }
         if now.saturating_duration_since(asked) <= AGE {
@@ -174,7 +180,6 @@ impl Seen {
         self.out.retain(|_, (kind, _)| *kind == Kind::Document);
         self.open.retain(|id| self.out.contains_key(id));
         self.asked_for.clear();
-        self.again.clear();
     }
 
     /// When the page has no more reason to change.
@@ -185,8 +190,8 @@ impl Seen {
 
     /// See [`Requests::bring_text`].
     fn bring_text(&self, now: Instant) -> bool {
-        let mut out = self.out.iter();
-        let held = out.any(|(id, (_, asked))| *asked + HELD > now && !self.again.contains(id));
+        let mut out = self.out.values();
+        let held = out.any(|(kind, asked)| *kind != Kind::Again && *asked + HELD > now);
         held || self.parsing || self.settling.is_some_and(|until| until > now)
     }
 }
