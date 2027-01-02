@@ -65,6 +65,9 @@ pub struct Loaded {
     /// The content type the document came with, without parameters, such as `text/html` or
     /// `application/pdf`: tells a file, whose `html` is only Chromium's viewer, from a page.
     pub content_type: String,
+    /// The headers the document came with, names in lower case, a repeated one joined by a line
+    /// break. Empty when none are known, as after a bot challenge cleared or a script moved on.
+    pub headers: Vec<(String, String)>,
     /// The document as HTML, `document.documentElement.outerHTML`. Empty for an HTTP error
     /// that came without a body.
     pub html: String,
@@ -191,6 +194,7 @@ impl BrowserContext<'_> {
             status: came.status.unwrap_or(status),
             url: address,
             content_type: came.content_type.unwrap_or(content_type),
+            headers: came.headers,
             html,
             challenge,
         };
@@ -205,6 +209,7 @@ impl BrowserContext<'_> {
             status: came.status.unwrap_or_default(),
             url: text(response, "/url").unwrap_or_default().to_owned(),
             content_type: came.content_type.unwrap_or_default(),
+            headers: came.headers,
             html: String::new(),
             challenge: challenge::refused(response),
         };
@@ -215,6 +220,7 @@ impl BrowserContext<'_> {
 pub(crate) struct Came {
     pub(crate) status: Option<u16>,
     pub(crate) content_type: Option<String>,
+    pub(crate) headers: Vec<(String, String)>,
 }
 
 impl Came {
@@ -224,6 +230,14 @@ impl Came {
         Self {
             status: status.and_then(|status| u16::try_from(status).ok()),
             content_type: kind.filter(|kind| !kind.is_empty()).map(str::to_owned),
+            headers: response
+                .and_then(|response| response.get("headers")?.as_object())
+                .into_iter()
+                .flatten()
+                .filter_map(|(name, value)| {
+                    Some((name.to_ascii_lowercase(), value.as_str()?.to_owned()))
+                })
+                .collect(),
         }
     }
 }
