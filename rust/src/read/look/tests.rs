@@ -128,6 +128,9 @@ fn an_error_without_a_body_keeps_its_status_and_a_file_its_type() {
     assert_eq!((refused.status, challenge.kind.as_str()), (403, "block"));
     let (file, _) = read("/file.txt", Until::Load);
     assert_eq!(file.content_type, "text/plain");
+    let kind = |(name, _): &&(String, String)| name == "content-type";
+    let sent = file.headers.iter().find(kind).unwrap();
+    assert!(sent.1.starts_with("text/plain"), "{sent:?}");
     assert_eq!(read("/plain", Until::Load).0.content_type, "text/html");
 }
 

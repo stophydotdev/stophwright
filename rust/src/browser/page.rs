@@ -98,6 +98,7 @@ impl Page<'_> {
         let Came {
             status,
             content_type,
+            ..
         } = Came::of(self.response.as_ref());
         Ok(Response {
             status: status.unwrap_or(0),
