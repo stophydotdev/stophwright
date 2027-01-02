@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::browser::tab::Attached;
 use crate::cdp::{Connection, Event, Handling, Inline, Link, text};
@@ -22,7 +22,7 @@ use own::Site;
 /// Past this age a request no longer holds the read: a long poll never ends by itself.
 const AGE: Duration = Duration::from_millis(2_500);
 
-/// [`AGE`] for a caller that waits on the page itself, so one that never ends holds it only once.
+/// [`AGE`] for [`Requests::bring_text`], so a request that never ends holds a page only once.
 const HELD: Duration = Duration::from_secs(4);
 
 /// How long the page may take to use a script that came once it was parsed, or to ask for more.
@@ -52,8 +52,13 @@ struct Seen {
     shown: u32,
     /// Whether the page ran a script from a file or asked for data.
     active: bool,
-    /// The loader of the newest document with a header that loads it again or moves it on.
-    refreshes: Option<String>,
+    /// The data asked for, by address without its query and what was sent along, and the requests
+    /// out for some that was asked for before, as a page that polls does.
+    asked_for: HashSet<String>,
+    again: HashSet<String>,
+    /// Every request and socket still open, whatever asked for it, and when the last one closed.
+    open: HashSet<String>,
+    closed: Option<Instant>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,6 +72,16 @@ impl Seen {
     /// Notes a network event; true unless something after this needs it.
     fn network(&mut self, event: &Event, now: Instant) -> bool {
         let id = text(&event.params, "/requestId").unwrap_or_default();
+        match event.method.as_str() {
+            "Network.requestWillBeSent" | "Network.webSocketCreated" => {
+                self.open.insert(id.to_owned());
+            }
+            "Network.loadingFinished" | "Network.loadingFailed" | "Network.webSocketClosed" => {
+                self.open.remove(id);
+                self.closed = Some(now);
+            }
+            _ => {}
+        }
         match event.method.as_str() {
             "Network.requestWillBeSent" => self.asked(id, event, now),
             "Network.responseReceived" => return !self.came(id, event),
@@ -82,14 +97,8 @@ impl Seen {
         if text(&event.params, "/response/mimeType") == Some("text/event-stream") {
             self.out.remove(id);
         }
-        let document = text(&event.params, "/frameId") == Some(&self.frame)
-            && text(&event.params, "/type") == Some("Document");
-        let headers = event.params.pointer("/response/headers");
-        let mut headers = headers.and_then(Value::as_object).into_iter().flatten();
-        if document && headers.any(|(name, _)| name.eq_ignore_ascii_case("refresh")) {
-            self.refreshes = text(&event.params, "/loaderId").map(str::to_owned);
-        }
-        document
+        text(&event.params, "/frameId") == Some(&self.frame)
+            && text(&event.params, "/type") == Some("Document")
     }
 
     fn asked(&mut self, id: &str, event: &Event, now: Instant) {
@@ -110,6 +119,11 @@ impl Seen {
         }
         if kind == Kind::Document || self.site.owns(url) {
             self.out.retain(|_, (_, asked)| *asked + HELD > now);
+            let address = url.split(['?', '#']).next().unwrap_or_default();
+            let sent = text(&event.params, "/request/postData").unwrap_or_default();
+            if kind == Kind::Data && !self.asked_for.insert(format!("{address} {sent}")) {
+                self.again.insert(id.to_owned());
+            }
             self.out.entry(id.to_owned()).or_insert((kind, now));
         }
     }
@@ -123,7 +137,9 @@ impl Seen {
             Kind::Data => AFTER_DATA,
             Kind::Script | Kind::Document => return,
         };
-        self.settling = self.settling.max(Some(now + after));
+        if !self.again.remove(id) {
+            self.settling = self.settling.max(Some(now + after));
+        }
         if now.saturating_duration_since(asked) <= AGE {
             self.changing = self.changing.max(Some(now + after));
         }
@@ -153,6 +169,9 @@ impl Seen {
         }
         self.parsing = true;
         self.out.retain(|_, (kind, _)| *kind == Kind::Document);
+        self.open.retain(|id| self.out.contains_key(id));
+        self.asked_for.clear();
+        self.again.clear();
     }
 
     /// When the page has no more reason to change.
@@ -161,10 +180,10 @@ impl Seen {
         out.max(self.changing)
     }
 
-    /// Whether the page has reason to change, with requests out for up to [`HELD`].
-    fn busy(&self, now: Instant) -> bool {
-        let mut out = self.out.values();
-        let held = out.any(|(_, asked)| *asked + HELD > now);
+    /// See [`Requests::bring_text`].
+    fn bring_text(&self, now: Instant) -> bool {
+        let mut out = self.out.iter();
+        let held = out.any(|(id, (_, asked))| *asked + HELD > now && !self.again.contains(id));
         held || self.parsing || self.settling.is_some_and(|until| until > now)
     }
 }
@@ -216,18 +235,16 @@ impl Requests {
     }
 
     /// Whether data or a script the page asked its own site for is out or came a moment ago, or its
-    /// document is still being parsed.
-    pub(crate) fn busy(&self) -> bool {
-        self.seen.borrow().busy(Instant::now())
+    /// document is still being parsed. Data from an address it asked before does not count.
+    pub(crate) fn bring_text(&self) -> bool {
+        self.seen.borrow().bring_text(Instant::now())
     }
 
-    /// The loader of the document the page shows, unless a request or a header already tells that
-    /// the page may change.
-    pub(crate) fn idle_document(&self) -> Option<String> {
+    /// Whether nothing at all is open, and nothing closed a moment ago.
+    pub(crate) fn quiet(&self) -> bool {
         let seen = self.seen.borrow();
-        let refreshes = seen.refreshes.is_some() && seen.refreshes == seen.loader;
-        let may_change = seen.active || refreshes || seen.busy(Instant::now());
-        seen.loader.clone().filter(|_| !may_change)
+        let lately = seen.closed.is_some_and(|at| at.elapsed() < AFTER_DATA);
+        !seen.parsing && seen.open.is_empty() && !lately
     }
 
     /// A page that loads itself again and again goes nowhere new.

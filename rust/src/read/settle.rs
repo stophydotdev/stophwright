@@ -27,16 +27,15 @@ pub(super) const HOLLOW: u64 = 200;
 
 /// [`HOLLOW`] for a page that runs scripts from files or asks for data: its menu, a cookie
 /// notice and a spinner alone can pass that.
-pub(super) const THIN: u64 = 700;
+pub(crate) const THIN: u64 = 700;
 
 /// The fewest characters a page that runs scripts must show for a quiet network alone to end
 /// the wait. An app still starting shows no more than its name and "Loading", and its scripts
 /// can work for seconds without a request.
 const BLANK: u64 = 50;
 
-/// How long a quiet page may show less than [`BLANK`] when it has a script but was seen to ask for
-/// nothing: a timer may still fill it, and a page that stays this empty is rare.
-const INLINE_FOR: Duration = Duration::from_secs(2);
+/// How long a quiet page that set a timer may show nothing at all: the timer may still fill it.
+const TIMER_FOR: Duration = Duration::from_secs(2);
 
 pub(super) struct Waiting<'a> {
     pub(super) ends: Instant,
@@ -57,8 +56,8 @@ impl BrowserContext<'_> {
     /// moved on to another document sends only that one's. A page a script sends on to another
     /// address gets [`SETTLE_FOR`] again there, so a slow chain of them is followed to its end, for
     /// at most half of what the deadline leaves. Chromium's `networkIdle` tells an app shell still
-    /// fetching its data from a small page, unless the page runs scripts and shows under [`BLANK`],
-    /// for at most [`INLINE_FOR`] when it was not seen to ask for any.
+    /// fetching its data from a small page, unless the page runs scripts and shows under [`BLANK`].
+    /// One that only set a timer must show something, for at most [`TIMER_FOR`].
     pub(super) fn settle(
         &self,
         connection: &mut Connection,
@@ -71,10 +70,11 @@ impl BrowserContext<'_> {
             came_within(connection, load_fired(tab), left(), "load")?;
         }
         let active = waiting.requests.active();
-        let inline = !active && has_script(connection, tab)?;
+        let timed = !active && has_timer(connection, tab)?;
         let least = |quiet| match (left().is_zero(), quiet) {
             (false, false) => waiting.enough,
-            (false, true) if active || inline && began.elapsed() < INLINE_FOR => BLANK,
+            (false, true) if active => BLANK,
+            (false, true) if timed && began.elapsed() < TIMER_FOR => 1,
             _ => 0,
         };
         let mut quiet = waiting.loader.is_none();
@@ -111,9 +111,12 @@ impl BrowserContext<'_> {
     }
 }
 
-/// A page that moves on as it is asked has one, as far as anyone can tell.
-fn has_script(connection: &mut Connection, tab: &Attached) -> Result<bool> {
-    let expression = "document.querySelector('script') !== null";
+/// Whether the page ever set a timer. A window numbers its timers in one row, whichever world sets
+/// them, so one set from here tells by its number. `true` for a page that moves on as it is asked.
+pub(crate) fn has_timer(connection: &mut Connection, tab: &Attached) -> Result<bool> {
+    let expression = "(() => { const number = setTimeout(() => {}); clearTimeout(number); \
+                      globalThis.ours = (globalThis.ours || 0) + 1; \
+                      return number > globalThis.ours; })()";
     match isolated(connection, (&tab.session, &tab.id), expression) {
         Err(failure) if moved_on(&failure) => Ok(true),
         found => Ok(found?.as_bool().unwrap_or(true)),

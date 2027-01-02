@@ -27,6 +27,7 @@ mod tests;
 
 use look::Look;
 pub(crate) use requests::Requests;
+pub(crate) use settle::{THIN, has_timer};
 use shot::{Shot, Wanted, origin};
 
 /// How long a read waits for the load event once the document is parsed.
